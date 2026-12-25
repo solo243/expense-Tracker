@@ -70,3 +70,11 @@ On iPhone, a URL shortcut may launch Safari rather than the installed standalone
 ## Ashta brand icon
 
 The eight-petal Ashta icon uses the pure-black and periwinkle palette. The vector is in `public/ashta.svg`; `scripts/generate-icons.mjs` writes the exact PNG renders at 180, 192 and 512 pixels before development or build. Use `npm run dev` for the interface, or `npm run build` for deployment. Existing iOS Home Screen installations can cache their icon. Re-add from Safari only after verifying all pending transactions are synchronized.
+
+## Credit card management
+
+Open Home → Accounts → Manage card. Set up the current statement using the issuer's statement date, due date, billed amount, minimum due and any payment already made but not linked to this statement. New repayments dated on or after the statement date are linked to the current statement; existing repayments aren't retroactively counted. A new statement replaces the previous active statement, while repayment transactions remain in Activity.
+
+The card page shows available credit, total outstanding, utilization, estimated unbilled amount, remaining statement amount and minimum due. Due reminders appear in the app, and the calendar download can be imported into a calendar (with a two-day reminder if supported). This is not a web-push notification.
+
+EMI tracking is manual: log the amount per installment, installment count, completed count and next due date. EMI tracking alone does not add a transaction or change the account balances. Offline repayments are queued and synced as before; statement and EMI edits require connectivity. Existing cached plan data remains viewable offline.
