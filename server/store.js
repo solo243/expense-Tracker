@@ -35,10 +35,18 @@ export async function mutateTransaction(method,value){
  const doc=await tx.findOneAndUpdate(key,{$set:{...value,updatedAt:Date.now()}},{returnDocument:"after",includeResultMetadata:false});
  return doc?{status:200,data:{transaction:clean(doc)}}:{status:404,data:{error:"Transaction not found"}};
 }
-export async function plan(){const {budgets,goals,metadata}=await collections();const [b,g,balances]=await Promise.all([budgets.find({}).toArray(),goals.find({}).sort({createdAt:-1}).toArray(),metadata.findOne({_id:"balance-settings-v1"})]);return {budgets:b.map(clean),goals:g.map(clean),balances:balances?clean(balances):null}}
+export async function plan(){const {budgets,goals,metadata}=await collections();const [b,g,balances,statement,emis]=await Promise.all([budgets.find({}).toArray(),goals.find({}).sort({createdAt:-1}).toArray(),metadata.findOne({_id:"balance-settings-v1"}),metadata.findOne({_id:"card-statement-v1"}),metadata.find({_id:{$regex:"^card-emi:"}}).sort({nextDate:1}).toArray()]);return {budgets:b.map(clean),goals:g.map(clean),balances:balances?clean(balances):null,cardStatement:statement?clean(statement):null,cardEmis:emis.map(clean)}}
 export async function writePlan(p){
  const c=await collections();
- if(p.action==="balances"){
+ if(p.action==="cardStatement"){
+  const {action,...value}=p;
+  await c.metadata.updateOne({_id:"card-statement-v1"},{$set:value},{upsert:true});
+ }else if(p.action==="cardEmi"){
+  const {action,...value}=p;
+  await c.metadata.updateOne({_id:"card-emi:"+p.id},{$set:value},{upsert:true});
+ }else if(p.action==="removeCardEmi"){
+  await c.metadata.deleteOne({_id:"card-emi:"+p.id});
+ }else if(p.action==="balances"){
   await c.metadata.updateOne({_id:"balance-settings-v1"},{$set:{bankOpening:p.bankOpening,cardLimit:p.cardLimit,cardOpeningDebt:p.cardOpeningDebt}},{upsert:true});
  }else if(p.action==="budget"){
   const key={_id:p.month+"|"+p.category};
