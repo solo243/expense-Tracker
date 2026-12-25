@@ -66,3 +66,7 @@ Use an Open URLs action with `https://ledger-solo-finance.vercel.app/#quick=expe
 To prefill a form, use a URL fragment, for example `/#quick=expense&amount=250&title=Coffee&category=Food%20%26%20drinks&account=UPI`. Encode each dynamic value separately. Allowed payment methods: UPI, Cash, Bank, Card, Other. Amounts are INR with at most two decimals. Never put credentials or private data into URLs. Fragments stay out of the server request, but may still be visible in device history or the shortcut itself. A shortcut only opens a review form; the user must save it.
 
 On iPhone, a URL shortcut may launch Safari rather than the installed standalone PWA. Sign in and open the app online in the browser context you intend to use before relying on offline recording. Existing installed Ledger remains unchanged.
+
+## Ashta brand icon
+
+The eight-petal Ashta icon uses the pure-black and periwinkle palette. The vector is in `public/ashta.svg`; `scripts/generate-icons.mjs` writes the exact PNG renders at 180, 192 and 512 pixels before development or build. Use `npm run dev` for the interface, or `npm run build` for deployment. Existing iOS Home Screen installations can cache their icon. Re-add from Safari only after verifying all pending transactions are synchronized.
