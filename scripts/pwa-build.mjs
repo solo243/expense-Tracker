@@ -4,7 +4,7 @@ import path from 'node:path';
 const root=path.resolve("dist");
 const assets=(await readdir(path.join(root,"assets"),{recursive:true})).filter(p=>/\.(js|css|woff2?|png|svg|webp|jpg)$/.test(p)).map(p=>"/assets/"+p).sort();
 if(!assets.some(p=>p.endsWith(".js"))||!assets.some(p=>p.endsWith(".css")))throw Error("Missing PWA assets");
-const files=["/manifest.webmanifest","/favicon.svg","/icons/ledger-180.png","/icons/ledger-192.png","/icons/ledger-512.png",...assets];
+const files=["/manifest.webmanifest","/favicon.svg","/ashta.svg","/icons/ashta-180.png","/icons/ashta-192.png","/icons/ashta-512.png",...assets];
 const template=await readFile("public/sw.js","utf8"),hash=createHash("sha256").update(template).update(await readFile("dist/index.html"));
 for(const file of files)hash.update(await readFile(path.join(root,file)));
 const worker=template.replace("__LEDGER_VERSION__",hash.digest("hex").slice(0,16)).replace(/\/\*__LEDGER_ASSETS__\*\/ \[[^;]+\]/,JSON.stringify(files));
