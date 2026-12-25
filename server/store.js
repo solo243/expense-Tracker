@@ -35,7 +35,7 @@ export async function mutateTransaction(method,value){
  const doc=await tx.findOneAndUpdate(key,{$set:{...value,updatedAt:Date.now()}},{returnDocument:"after",includeResultMetadata:false});
  return doc?{status:200,data:{transaction:clean(doc)}}:{status:404,data:{error:"Transaction not found"}};
 }
-export async function plan(){const {budgets,goals,metadata}=await collections();const [b,g,balances,statement,emis]=await Promise.all([budgets.find({}).toArray(),goals.find({}).sort({createdAt:-1}).toArray(),metadata.findOne({_id:"balance-settings-v1"}),metadata.findOne({_id:"card-statement-v1"}),metadata.find({_id:{$regex:"^card-emi:"}}).sort({nextDate:1}).toArray()]);return {budgets:b.map(clean),goals:g.map(clean),balances:balances?clean(balances):null,cardStatement:statement?clean(statement):null,cardEmis:emis.map(clean)}}
+export async function plan(){const {budgets,goals,metadata}=await collections();const [b,g,balances,statement,emis,forecastItems,forecastSettings]=await Promise.all([budgets.find({}).toArray(),goals.find({}).sort({createdAt:-1}).toArray(),metadata.findOne({_id:"balance-settings-v1"}),metadata.findOne({_id:"card-statement-v1"}),metadata.find({_id:{$regex:"^card-emi:"}}).sort({nextDate:1}).toArray(),metadata.find({_id:{$regex:"^forecast-item:"}}).sort({date:1}).toArray(),metadata.findOne({_id:"forecast-settings-v1"})]);return {budgets:b.map(clean),goals:g.map(clean),balances:balances?clean(balances):null,cardStatement:statement?clean(statement):null,cardEmis:emis.map(clean),forecastItems:forecastItems.map(clean),forecastSettings:forecastSettings?clean(forecastSettings):{reserve:0}}}
 export async function writePlan(p){
  const c=await collections();
  if(p.action==="cardStatement"){
@@ -46,6 +46,12 @@ export async function writePlan(p){
   await c.metadata.updateOne({_id:"card-emi:"+p.id},{$set:value},{upsert:true});
  }else if(p.action==="removeCardEmi"){
   await c.metadata.deleteOne({_id:"card-emi:"+p.id});
+ }else if(p.action==="forecastItem"){
+  const {action,...value}=p;await c.metadata.updateOne({_id:"forecast-item:"+p.id},{$set:value},{upsert:true});
+ }else if(p.action==="removeForecastItem"){
+  await c.metadata.deleteOne({_id:"forecast-item:"+p.id});
+ }else if(p.action==="forecastSettings"){
+  await c.metadata.updateOne({_id:"forecast-settings-v1"},{$set:{reserve:p.reserve}},{upsert:true});
  }else if(p.action==="balances"){
   await c.metadata.updateOne({_id:"balance-settings-v1"},{$set:{bankOpening:p.bankOpening,cardLimit:p.cardLimit,cardOpeningDebt:p.cardOpeningDebt}},{upsert:true});
  }else if(p.action==="budget"){
