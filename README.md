@@ -1,0 +1,60 @@
+# Ledger — Personal Finance
+
+An installable, mobile-first personal finance PWA with a pure-black interface, offline transaction storage and MongoDB Atlas persistence.
+
+## Features
+
+- Username/password login, one-time owner enrollment, salted password hashing, server-side sessions and sign-out.
+- Income, expenses, transaction history, CSV export, spending analytics, budgets and savings goals.
+- Main bank balance, credit-card limit, outstanding debt and available credit.
+- Credit-card repayments recorded as transfers, not duplicate expenses.
+- Offline-first transaction queue with IndexedDB and foreground synchronization when online.
+- Install on iPhone from Safari using **Share → Add to Home Screen**.
+
+This is a single-owner app, not a multi-tenant service. Transactions are manually recorded; no bank integration is included.
+
+## Stack
+
+React 19, TypeScript, Vite, Lucide icons, Vercel Functions, MongoDB Atlas, IndexedDB and a service worker. Node.js 22 is the deployment runtime.
+
+## Run and test
+
+```sh
+npm install
+npm test
+npm run build
+```
+
+The build generates the PWA service worker and precaches versioned assets. Local builds skip the live database migration and QA. A plain Vite dev server serves the interface but not the serverless API; use Vercel's development tooling for full-stack testing or a separate HTTPS deployment with a test database.
+
+## Deploy
+
+### Existing Ledger instance (preserve all records)
+
+Connect this GitHub repository to the existing Vercel project only if you intend Git commits to deploy it. Keep the existing server-only environment variables and Atlas database. The production build recognizes the existing migration marker and does not recreate or import the data. Do not change the one-time access hash or point the existing instance to a new database.
+
+### Independent fresh instance
+
+1. Create a dedicated MongoDB Atlas database/cluster and database user with read/write access to the `ledger` database. Configure its network access for your deployment.
+2. Copy `.env.example` to `.env.local` (ignored by Git). Add your own MongoDB connection URI, SHA-256 hash of a strong randomly generated enrollment key, and a random session secret.
+3. Initialize the new, empty database explicitly with `node --env-file=.env.local scripts/init-empty-db.mjs`. Never run this against a database you intend to migrate from another storage provider.
+4. Import the repository into Vercel (Vite preset, Node 22, output directory `dist`) and add the three server-only environment variables in Vercel. Leave legacy Blob migration variables unset.
+5. Visit the HTTPS deployment and use the enrollment key once to choose your username and password. Keep that key offline and never commit it.
+
+To generate an enrollment key and hash privately on your own machine:
+
+```sh
+node -e 'const c=require("node:crypto");const k=c.randomBytes(32).toString("base64url");console.log("Enrollment key (keep private):",k);console.log("LEDGER_ACCESS_HASH:",c.createHash("sha256").update(k).digest("hex"));console.log("LEDGER_SESSION_SECRET:",c.randomBytes(32).toString("hex"))'
+```
+
+The enrollment key is not an ordinary login password. Keep all credentials and database records out of Git. Production integration checks use isolated temporary collections and remove those collections afterward.
+
+## Balances
+
+Set starting balances from **Home → Accounts**. Historical transactions do not change opening amounts; newly tracked bank/UPI, debit-card and credit-card entries update the corresponding account. Cash and Other entries are recorded in history, without affecting the two tracked balances. Use **Repay** to record money transferred from the bank to the credit card.
+
+The mobile app remains functional offline after initial online access. Keep the app open after reconnecting until queued transactions have synced. Account setup and budget/goal edits require internet access. Self-service password recovery is not implemented.
+
+## Repository hygiene
+
+This repository contains source code and app assets only. Real credentials, financial records and deployment-specific environment files are intentionally excluded.
