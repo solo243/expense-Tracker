@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Ashta eight-petal mark">
+  <rect width="512" height="512" fill="#000000"/>
+  <g fill="#ADC7FF">
+    <path id="petal" d="M256 68 C211 126 201 160 256 201 C311 160 301 126 256 68Z"/>
+    <use href="#petal" transform="rotate(45 256 256)"/>
+    <use href="#petal" transform="rotate(90 256 256)"/>
+    <use href="#petal" transform="rotate(135 256 256)"/>
+    <use href="#petal" transform="rotate(180 256 256)"/>
+    <use href="#petal" transform="rotate(225 256 256)"/>
+    <use href="#petal" transform="rotate(270 256 256)"/>
+    <use href="#petal" transform="rotate(315 256 256)"/>
+    <circle cx="256" cy="256" r="29"/>
+  </g>
+</svg>
