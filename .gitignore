@@ -6,3 +6,6 @@ dist/
 !.env.example
 *.log
 .DS_Store
+
+# Ashta PNGs are generated losslessly before dev/build.
+public/icons/ashta-*.png
