@@ -11,11 +11,11 @@
   "theme_color": "#000000",
   "lang": "en-IN",
   "icons": [
-    {"src":"/icons/ledger-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
-    {"src":"/icons/ledger-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+    {"src":"/icons/ashta-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"/icons/ashta-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
   ],
   "shortcuts": [
-    {"name":"Add expense","short_name":"Expense","url":"/?quick=expense","icons":[{"src":"/icons/ledger-192.png","sizes":"192x192"}]},
-    {"name":"Add income","short_name":"Income","url":"/?quick=income","icons":[{"src":"/icons/ledger-192.png","sizes":"192x192"}]}
+    {"name":"Add expense","short_name":"Expense","url":"/?quick=expense","icons":[{"src":"/icons/ashta-192.png","sizes":"192x192"}]},
+    {"name":"Add income","short_name":"Income","url":"/?quick=income","icons":[{"src":"/icons/ashta-192.png","sizes":"192x192"}]}
   ]
 }
