@@ -58,3 +58,11 @@ The mobile app remains functional offline after initial online access. Keep the 
 ## Repository hygiene
 
 This repository contains source code and app assets only. Real credentials, financial records and deployment-specific environment files are intentionally excluded.
+
+## iPhone Shortcuts
+
+Use an Open URLs action with `https://ledger-solo-finance.vercel.app/#quick=expense` or `#quick=income`. The app settings sheet (tap the sync status in the top bar) contains copyable links and instructions.
+
+To prefill a form, use a URL fragment, for example `/#quick=expense&amount=250&title=Coffee&category=Food%20%26%20drinks&account=UPI`. Encode each dynamic value separately. Allowed payment methods: UPI, Cash, Bank, Card, Other. Amounts are INR with at most two decimals. Never put credentials or private data into URLs. Fragments stay out of the server request, but may still be visible in device history or the shortcut itself. A shortcut only opens a review form; the user must save it.
+
+On iPhone, a URL shortcut may launch Safari rather than the installed standalone PWA. Sign in and open the app online in the browser context you intend to use before relying on offline recording. Existing installed Ledger remains unchanged.
