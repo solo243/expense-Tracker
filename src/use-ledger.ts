@@ -1,6 +1,6 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
-import type {Tx,Budget,Goal,Snapshot,Change,PlanPayload,BalanceSettings,CardStatement,CardEmi} from "./ledger-types";
+import type {Tx,Budget,Goal,Snapshot,Change,PlanPayload,BalanceSettings,CardStatement,CardEmi,ForecastItem,ForecastSettings} from "./ledger-types";
 import {getActive,getSnapshot,replaceServer,enqueue,ack,storePlan,deactivate,visibleRows,makeSnapshot,applyChange} from "./offline-store";
 type SyncState="loading"|"synced"|"syncing"|"offline"|"pending"|"blocked";
 class LedgerError extends Error{constructor(message:string,public code:number){super(message)}}
@@ -27,19 +27,20 @@ async function send(owner:string,change:Change):Promise<Tx|undefined>{
 }
 export function useLedger(){
  const [tx,setTx]=useState<Tx[]>([]);const [cardStatement,setCardStatement]=useState<CardStatement|null|undefined>(undefined);const [cardEmis,setCardEmis]=useState<CardEmi[]>([]);const [balances,setBalances]=useState<BalanceSettings|null|undefined>(undefined);
+ const [forecastItems,setForecastItems]=useState<ForecastItem[]>([]),[forecastSettings,setForecastSettings]=useState<ForecastSettings|undefined>(undefined);
  const [budgets,setBudgets]=useState<Budget[]>([]);const [goals,setGoals]=useState<Goal[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[unauth,setUnauth]=useState(false),[planError,setPlanError]=useState("");
  const [syncState,setSyncState]=useState<SyncState>("loading"),[syncMessage,setSyncMessage]=useState(""),[connected,setConnected]=useState(false),[deviceReady,setDeviceReady]=useState(false),[pending,setPending]=useState<Change[]>([]);
  const snapshot=useRef<Snapshot|null>(null),readyRef=useRef(false),runRef=useRef<Promise<void>|null>(null),refreshAgain=useRef(false);
- const present=useCallback((s:Snapshot)=>{snapshot.current=s;setTx(visibleRows(s));setPending(s.queue);setBudgets(s.plan.budgets);setGoals(s.plan.goals);setBalances(s.plan.balances);setCardStatement(s.plan.cardStatement);setCardEmis(s.plan.cardEmis??[]);setError("");setUnauth(false);setLoading(false)},[]);
+ const present=useCallback((s:Snapshot)=>{snapshot.current=s;setTx(visibleRows(s));setPending(s.queue);setBudgets(s.plan.budgets);setGoals(s.plan.goals);setBalances(s.plan.balances);setCardStatement(s.plan.cardStatement);setCardEmis(s.plan.cardEmis??[]);setForecastItems(s.plan.forecastItems??[]);setForecastSettings(s.plan.forecastSettings);setError("");setUnauth(false);setLoading(false)},[]);
  const setDevice=(v:boolean)=>{readyRef.current=v;setDeviceReady(v)};
- const authLost=useCallback(async()=>{try{await deactivate()}catch{}snapshot.current=null;setTx([]);setBudgets([]);setGoals([]);setBalances(undefined);setCardStatement(undefined);setCardEmis([]);setPending([]);setLoading(false);setUnauth(true);setConnected(false);setSyncState("blocked");setSyncMessage("Sign in to sync changes saved on this device.")},[]);
+ const authLost=useCallback(async()=>{try{await deactivate()}catch{}snapshot.current=null;setTx([]);setBudgets([]);setGoals([]);setBalances(undefined);setCardStatement(undefined);setCardEmis([]);setForecastItems([]);setForecastSettings(undefined);setPending([]);setLoading(false);setUnauth(true);setConnected(false);setSyncState("blocked");setSyncMessage("Sign in to sync changes saved on this device.")},[]);
  const refreshPlan=useCallback(async()=>{
   const owner=snapshot.current?.owner;if(!owner||networkDown())return false;
   try{
    const data=await api<PlanPayload>("/api/plan",{headers:{"X-Ledger-Owner":owner}});
    if(snapshot.current?.owner!==owner)return false;
-   const plan={budgets:data.budgets||[],goals:data.goals||[],balances:data.balances??null,cardStatement:data.cardStatement??null,cardEmis:data.cardEmis??[]};
+   const plan={budgets:data.budgets||[],goals:data.goals||[],balances:data.balances??null,cardStatement:data.cardStatement??null,cardEmis:data.cardEmis??[],forecastItems:data.forecastItems??[],forecastSettings:data.forecastSettings??{reserve:0}};
    if(readyRef.current){const s=await storePlan(owner,plan);if(snapshot.current?.owner===owner)present(s)}
    else if(snapshot.current){present({...snapshot.current,plan})}
    setPlanError("");return true;
@@ -123,7 +124,7 @@ export function useLedger(){
   return {queued:false};
  },[present,refresh]);
  const planWrite=useCallback(async(body:Record<string,unknown>)=>{
-  if(networkDown()||!snapshot.current)throw new Error("Connect to the internet to edit budgets or goals.");
+  if(networkDown()||!snapshot.current)throw new Error("Connect to the internet to edit your plan.");
   const owner=snapshot.current.owner;
   await api("/api/plan",{method:"POST",headers:{"Content-Type":"application/json","X-Ledger-Owner":owner},body:JSON.stringify(body)});
   if(!await refreshPlan())throw Error("Saved to server, but refresh failed. Sync again to see the changes.");
@@ -135,5 +136,5 @@ export function useLedger(){
   await api("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logout"})});
   await authLost();
  },[authLost]);
- return {tx,balances,cardStatement,cardEmis,budgets,goals,setBudgets,setGoals,loading,error,unauth,planError,syncState,syncMessage,connected,deviceReady,pending,refresh,refreshPlan,change,planWrite,signOut};
+ return {tx,balances,cardStatement,cardEmis,forecastItems,forecastSettings,budgets,goals,setBudgets,setGoals,loading,error,unauth,planError,syncState,syncMessage,connected,deviceReady,pending,refresh,refreshPlan,change,planWrite,signOut};
 }
