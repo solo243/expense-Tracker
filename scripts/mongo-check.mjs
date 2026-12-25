@@ -46,6 +46,17 @@ try{
  assert.equal((await request(plan,"POST",emi)).status,200);
  assert.equal((await request(plan,"POST",{...emi,completed:7})).status,400);
  r=await request(plan,"GET");assert.equal(r.data.cardStatement.id,statementId);assert.equal(r.data.cardEmis[0].completed,2);
+ const forecastId=randomUUID(),forecastItem={action:"forecastItem",id:forecastId,name:"QA upcoming bill",direction:"expense",amount:50000,date:"2026-12-31"};
+ assert.equal((await request(plan,"POST",forecastItem)).status,200);
+ assert.equal((await request(plan,"POST",{...forecastItem,amount:0})).status,400);
+ assert.equal((await request(plan,"POST",{...forecastItem,date:"2026-02-30"})).status,400);
+ assert.equal((await request(plan,"POST",{action:"forecastSettings",reserve:25000})).status,200);
+ assert.equal((await request(plan,"POST",{action:"forecastSettings",reserve:-1})).status,400);
+ r=await request(plan,"GET");assert.equal(r.data.forecastItems[0].id,forecastId);assert.equal(r.data.forecastSettings.reserve,25000);
+ assert.equal((await request(plan,"POST",{...forecastItem,amount:60000})).status,200);
+ r=await request(plan,"GET");assert.equal(r.data.forecastItems.length,1);assert.equal(r.data.forecastItems[0].amount,60000);
+ assert.equal((await request(plan,"POST",{action:"removeForecastItem",id:forecastId})).status,200);
+ r=await request(plan,"GET");assert.equal(r.data.forecastItems.length,0);
  const purchase={...item,id:randomUUID(),amount:50000,account:"Card",balanceAccount:"card"};
  const repayment={...item,id:randomUUID(),amount:100000,type:"transfer",category:"Credit card repayment",title:"QA repayment",account:"Bank",balanceAccount:"bank",statementId};
  assert.equal((await request(tx,"POST",purchase)).status,201);
@@ -63,5 +74,5 @@ try{
  assert.equal((await request(tx,"GET")).status,401);
  assert.equal((await request(session,"GET")).data.authenticated,false);
  assert.equal((await request(session,"POST",{action:"login",username,password},false)).status,200);
- console.log("Verified MongoDB persistence, transaction edits, retries, deletes, budgets, goals, one-time enrollment, salted password hash, rejection of old keys, login and session revocation, account opening balances, card purchases and idempotent repayments, card statements and EMI persistence with isolated test collections.");
+ console.log("Verified MongoDB persistence, transaction edits, retries, deletes, budgets, goals, one-time enrollment, salted password hash, rejection of old keys, login and session revocation, account opening balances, card purchases and idempotent repayments, card statements, EMI persistence, forecast settings and planned item create/edit/delete with isolated test collections.");
 }finally{for(const x of [c.tx,c.budgets,c.goals,c.metadata,c.accounts,c.sessions,c.attempts])await x.drop().catch(e=>{if(e.code!==26)throw e});await close();delete process.env.LEDGER_QA_PREFIX;process.env.LEDGER_ACCESS_HASH=priorHash;process.env.LEDGER_SESSION_SECRET=priorSecret}
