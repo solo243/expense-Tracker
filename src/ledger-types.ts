@@ -1,10 +1,12 @@
 export type Kind="income"|"expense"|"transfer";
-export type Tx={id:string,type:Kind,amount:number,category:string,title:string,account:string,date:string,note:string,balanceAccount?:"bank"|"card"|"none"|"untracked",createdAt?:number,updatedAt?:number};
+export type Tx={id:string,type:Kind,amount:number,category:string,title:string,account:string,date:string,note:string,balanceAccount?:"bank"|"card"|"none"|"untracked",statementId?:string|null,createdAt?:number,updatedAt?:number};
 export type Budget={month:string,category:string,amount:number};
 export type Goal={id:string,name:string,target:number,saved:number,deadline:string,createdAt?:number};
 export type BalanceSettings={bankOpening:number,cardLimit:number,cardOpeningDebt:number};
 export type CardStatement={id:string,statementDate:string,dueDate:string,amount:number,minimumDue:number,paidBefore:number};
 export type CardEmi={id:string,name:string,amount:number,total:number,completed:number,nextDate:string};
-export type PlanPayload={budgets:Budget[],goals:Goal[],balances?:BalanceSettings|null,cardStatement?:CardStatement|null,cardEmis?:CardEmi[]};
+export type ForecastItem={id:string,name:string,direction:"income"|"expense",amount:number,date:string};
+export type ForecastSettings={reserve:number};
+export type PlanPayload={budgets:Budget[],goals:Goal[],balances?:BalanceSettings|null,cardStatement?:CardStatement|null,cardEmis?:CardEmi[],forecastItems?:ForecastItem[],forecastSettings?:ForecastSettings};
 export type Change={opId:string,method:"POST"|"PATCH",transaction:Tx}|{opId:string,method:"DELETE",id:string};
 export type Snapshot={owner:string,server:Tx[],queue:Change[],plan:PlanPayload,updatedAt:number};
