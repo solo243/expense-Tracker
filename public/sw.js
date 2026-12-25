@@ -1,6 +1,6 @@
 // Ledger service worker. Build script injects the exact version and UI assets.
 const VERSION = "__LEDGER_VERSION__";
-const PRECACHE = /*__LEDGER_ASSETS__*/ ["/manifest.webmanifest","/favicon.svg","/icons/ledger-180.png","/icons/ledger-192.png","/icons/ledger-512.png"];
+const PRECACHE = /*__LEDGER_ASSETS__*/ ["/manifest.webmanifest","/favicon.svg","/ashta.svg","/icons/ashta-180.png","/icons/ashta-192.png","/icons/ashta-512.png"];
 const PREFIX="ledger-shell-",CACHE=PREFIX+VERSION,SHELL="/__ledger_offline_shell__";
 const origin=self.location.origin;
 function validAsset(url){return url.origin===origin&&(url.pathname.startsWith("/assets/")||PRECACHE.includes(url.pathname))}
