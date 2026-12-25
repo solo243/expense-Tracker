@@ -1,0 +1,51 @@
+import {MongoClient} from "mongodb";
+let clientPromise;
+export async function database(){
+ if(!process.env.MONGODB_URI)throw Error("Database connection is not configured");
+ if(!clientPromise){
+  // Single-owner serverless app: a small warm pool, short idle window and bounded timeouts limit Atlas connections.
+  const client=new MongoClient(process.env.MONGODB_URI,{maxPoolSize:4,minPoolSize:0,maxIdleTimeMS:25000,serverSelectionTimeoutMS:10000,connectTimeoutMS:8000,socketTimeoutMS:12000,waitQueueTimeoutMS:4000,appName:"Ledger"});
+  clientPromise=client.connect().catch(e=>{clientPromise=undefined;throw e});
+ }
+ return (await clientPromise).db("ledger");
+}
+export async function close(){if(clientPromise){await (await clientPromise).close();clientPromise=undefined}}
+export async function collections(){
+ const db=await database();
+ const prefix=process.env.LEDGER_QA_PREFIX||"";
+ if(prefix&&!/^qa_[a-f0-9]{16}_$/.test(prefix))throw Error("Invalid test prefix");
+ return {tx:db.collection(prefix+"transactions"),budgets:db.collection(prefix+"budgets"),goals:db.collection(prefix+"goals"),metadata:db.collection(prefix+"metadata"),accounts:db.collection(prefix+"auth_accounts"),sessions:db.collection(prefix+"auth_sessions"),attempts:db.collection(prefix+"auth_attempts")};
+}
+export async function initialize(){
+ const c=await collections();
+ await Promise.all([c.tx.createIndex({date:-1,createdAt:-1}),c.budgets.createIndex({month:1,category:1},{unique:true}),c.goals.createIndex({createdAt:-1}),c.sessions.createIndex({expiresAt:1},{expireAfterSeconds:0}),c.attempts.createIndex({expiresAt:1},{expireAfterSeconds:0})]);
+ return c;
+}
+const clean=({_id,...data})=>data;
+export async function transactions(){const c=await collections();return (await c.tx.find({}).sort({date:-1,createdAt:-1}).toArray()).map(clean)}
+export async function mutateTransaction(method,value){
+ const {tx}=await collections(),key={_id:value.id};
+ if(method==="DELETE"){await tx.deleteOne(key);return {status:200,data:{ok:true}}}
+ if(method==="POST"){
+  const now=Date.now();
+  // Atomic insert-once by UUID; retried offline operations cannot duplicate records.
+  const doc=await tx.findOneAndUpdate(key,{$setOnInsert:{...value,createdAt:now,updatedAt:now}},{upsert:true,returnDocument:"after",includeResultMetadata:false});
+  return {status:201,data:{transaction:clean(doc)}};
+ }
+ const doc=await tx.findOneAndUpdate(key,{$set:{...value,updatedAt:Date.now()}},{returnDocument:"after",includeResultMetadata:false});
+ return doc?{status:200,data:{transaction:clean(doc)}}:{status:404,data:{error:"Transaction not found"}};
+}
+export async function plan(){const {budgets,goals,metadata}=await collections();const [b,g,balances]=await Promise.all([budgets.find({}).toArray(),goals.find({}).sort({createdAt:-1}).toArray(),metadata.findOne({_id:"balance-settings-v1"})]);return {budgets:b.map(clean),goals:g.map(clean),balances:balances?clean(balances):null}}
+export async function writePlan(p){
+ const c=await collections();
+ if(p.action==="balances"){
+  await c.metadata.updateOne({_id:"balance-settings-v1"},{$set:{bankOpening:p.bankOpening,cardLimit:p.cardLimit,cardOpeningDebt:p.cardOpeningDebt}},{upsert:true});
+ }else if(p.action==="budget"){
+  const key={_id:p.month+"|"+p.category};
+  await c.budgets.updateOne(key,{$set:{month:p.month,category:p.category,amount:p.amount}},{upsert:true});
+ }else if(p.action==="removeBudget"){
+  await c.budgets.deleteOne({_id:p.month+"|"+p.category});
+ }else if(p.action==="goal"){
+  await c.goals.updateOne({_id:p.id},{$set:{id:p.id,name:p.name,target:p.target,saved:p.saved,deadline:p.deadline},$setOnInsert:{createdAt:Date.now()}},{upsert:true});
+ }else{await c.goals.deleteOne({_id:p.id})}
+}
