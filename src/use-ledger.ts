@@ -18,6 +18,8 @@ async function api<T>(path:string,options:RequestInit={}):Promise<T>{
 }
 function authError(e:unknown){return e instanceof LedgerError&&e.code===401}
 function message(e:unknown){return e instanceof Error&&(e.name!=="AbortError"&&e.name!=="TypeError")?e.message:"Connection interrupted. Your local changes are safe."}
+function offlineOwner(){try{return localStorage.getItem("ledger-offline-owner")}catch{return null}}
+function setOfflineOwner(owner:string){try{localStorage.setItem("ledger-offline-owner",owner)}catch{}}
 function networkDown(){return typeof navigator!=="undefined"&&!navigator.onLine}
 async function send(owner:string,change:Change):Promise<Tx|undefined>{
  const payload=change.method==="DELETE"?{id:change.id}:change.transaction;
@@ -26,15 +28,15 @@ async function send(owner:string,change:Change):Promise<Tx|undefined>{
  return data.transaction;
 }
 export function useLedger(){
- const [tx,setTx]=useState<Tx[]>([]);const [cardStatement,setCardStatement]=useState<CardStatement|null|undefined>(undefined);const [cardEmis,setCardEmis]=useState<CardEmi[]>([]);const [balances,setBalances]=useState<BalanceSettings|null|undefined>(undefined);
+ const [tx,setTx]=useState<Tx[]>([]);const [username,setUsername]=useState("");const [cardStatement,setCardStatement]=useState<CardStatement|null|undefined>(undefined);const [cardEmis,setCardEmis]=useState<CardEmi[]>([]);const [balances,setBalances]=useState<BalanceSettings|null|undefined>(undefined);
  const [forecastItems,setForecastItems]=useState<ForecastItem[]>([]),[forecastSettings,setForecastSettings]=useState<ForecastSettings|undefined>(undefined);
  const [budgets,setBudgets]=useState<Budget[]>([]);const [goals,setGoals]=useState<Goal[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[unauth,setUnauth]=useState(false),[planError,setPlanError]=useState("");
  const [syncState,setSyncState]=useState<SyncState>("loading"),[syncMessage,setSyncMessage]=useState(""),[connected,setConnected]=useState(false),[deviceReady,setDeviceReady]=useState(false),[pending,setPending]=useState<Change[]>([]);
  const snapshot=useRef<Snapshot|null>(null),readyRef=useRef(false),runRef=useRef<Promise<void>|null>(null),refreshAgain=useRef(false);
- const present=useCallback((s:Snapshot)=>{snapshot.current=s;setTx(visibleRows(s));setPending(s.queue);setBudgets(s.plan.budgets);setGoals(s.plan.goals);setBalances(s.plan.balances);setCardStatement(s.plan.cardStatement);setCardEmis(s.plan.cardEmis??[]);setForecastItems(s.plan.forecastItems??[]);setForecastSettings(s.plan.forecastSettings);setError("");setUnauth(false);setLoading(false)},[]);
+ const present=useCallback((s:Snapshot)=>{snapshot.current=s;setUsername(s.username??"");setTx(visibleRows(s));setPending(s.queue);setBudgets(s.plan.budgets);setGoals(s.plan.goals);setBalances(s.plan.balances);setCardStatement(s.plan.cardStatement);setCardEmis(s.plan.cardEmis??[]);setForecastItems(s.plan.forecastItems??[]);setForecastSettings(s.plan.forecastSettings);setError("");setUnauth(false);setLoading(false)},[]);
  const setDevice=(v:boolean)=>{readyRef.current=v;setDeviceReady(v)};
- const authLost=useCallback(async()=>{try{await deactivate()}catch{}snapshot.current=null;setTx([]);setBudgets([]);setGoals([]);setBalances(undefined);setCardStatement(undefined);setCardEmis([]);setForecastItems([]);setForecastSettings(undefined);setPending([]);setLoading(false);setUnauth(true);setConnected(false);setSyncState("blocked");setSyncMessage("Sign in to sync changes saved on this device.")},[]);
+ const authLost=useCallback(async(purge=false)=>{const current=snapshot.current?.owner;if(!offlineOwner()||offlineOwner()===current||purge)setOfflineOwner("locked");try{await deactivate(current,purge)}catch{}snapshot.current=null;setUsername("");setTx([]);setBudgets([]);setGoals([]);setBalances(undefined);setCardStatement(undefined);setCardEmis([]);setForecastItems([]);setForecastSettings(undefined);setPending([]);setLoading(false);setUnauth(true);setConnected(false);setSyncState("blocked");setSyncMessage("Sign in to sync changes saved on this device.")},[]);
  const refreshPlan=useCallback(async()=>{
   const owner=snapshot.current?.owner;if(!owner||networkDown())return false;
   try{
@@ -48,8 +50,8 @@ export function useLedger(){
  },[present,authLost]);
  const syncOnce=useCallback(async()=>{
   setSyncMessage("");
-  let cached:Snapshot|undefined;
-  try{cached=await getActive();setDevice(true)}catch{setDevice(false)}
+  let cached:Snapshot|undefined,verifiedOwner:string|undefined;
+  try{cached=await getActive();const permitted=offlineOwner();if(permitted&&cached?.owner!==permitted)cached=undefined;setDevice(true)}catch{setDevice(false)}
   if(networkDown()){
    setConnected(false);setSyncState("offline");
    if(cached){present(cached);setPlanError("");setUnauth(false)}
@@ -59,15 +61,17 @@ export function useLedger(){
   }
   setSyncState("syncing");
   try{
-   const remote=await api<{owner:string,transactions:Tx[]}>("/api/transactions");
+   const remote=await api<{owner:string,username?:string,transactions:Tx[]}>("/api/transactions");
    if(!/^[0-9a-f]{64}$/.test(remote.owner)||!Array.isArray(remote.transactions))throw new Error("Ledger account verification failed.");
+   verifiedOwner=remote.owner;
    setConnected(true);
+   if(snapshot.current&&snapshot.current.owner!==remote.owner){snapshot.current=null;setTx([]);setUsername("");setBalances(undefined);setCardStatement(undefined);setCardEmis([]);setForecastItems([]);setForecastSettings(undefined);setBudgets([]);setGoals([]);setPending([])}
    let next:Snapshot;
-   try{next=await replaceServer(remote.owner,remote.transactions);setDevice(true)}
+   try{next=await replaceServer(remote.owner,remote.transactions,remote.username);setOfflineOwner(remote.owner);setDevice(true)}
    catch{
     setDevice(false);
     if(cached?.owner===remote.owner&&cached.queue.length){present(cached);setSyncState("blocked");setSyncMessage("Device storage could not be opened. Pending changes remain on this device; try again.");return}
-    next=makeSnapshot(remote.owner,remote.transactions);
+    next=makeSnapshot(remote.owner,remote.transactions,undefined,remote.username);
    }
    present(next);
    if(readyRef.current){
@@ -85,7 +89,7 @@ export function useLedger(){
    await refreshPlan();
   }catch(e){
    if(authError(e)){await authLost();return}
-   const fallback=snapshot.current||cached;
+   const candidate=snapshot.current||cached;const fallback=verifiedOwner&&candidate?.owner!==verifiedOwner?undefined:candidate;
    if(fallback)present(fallback);
    else{setLoading(false);setError(message(e))}
    const isOffline=networkDown()||!(e instanceof LedgerError);
@@ -114,7 +118,7 @@ export function useLedger(){
   const s=snapshot.current;if(!s)throw new Error("Open Ledger online before recording transactions.");
   if(readyRef.current){
    // The queue write completes before acknowledging the save or updating the UI.
-   const saved=await enqueue(s.owner,op);present(saved);setSyncState(networkDown()?"offline":"pending");
+   const saved=await enqueue(s.owner,op);if(snapshot.current?.owner===s.owner)present(saved);setSyncState(networkDown()?"offline":"pending");
    if(!networkDown())void refresh();
    return {queued:true};
   }
@@ -133,8 +137,8 @@ export function useLedger(){
   if(networkDown())throw Error("Connect to the internet before signing out.");
   if(runRef.current)await runRef.current;
   if(snapshot.current?.queue.length)throw Error("Sync pending changes before signing out.");
-  await api("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logout"})});
-  await authLost();
+  await api("/api/session",{method:"POST",headers:{"Content-Type":"application/json",...(snapshot.current?.owner?{"X-Ledger-Owner":snapshot.current.owner}:{})},body:JSON.stringify({action:"logout"})});
+  await authLost(true);try{localStorage.setItem("ledger-account-event",crypto.randomUUID())}catch{}
  },[authLost]);
- return {tx,balances,cardStatement,cardEmis,forecastItems,forecastSettings,budgets,goals,setBudgets,setGoals,loading,error,unauth,planError,syncState,syncMessage,connected,deviceReady,pending,refresh,refreshPlan,change,planWrite,signOut};
+ return {tx,username,balances,cardStatement,cardEmis,forecastItems,forecastSettings,budgets,goals,setBudgets,setGoals,loading,error,unauth,planError,syncState,syncMessage,connected,deviceReady,pending,refresh,refreshPlan,change,planWrite,signOut};
 }
