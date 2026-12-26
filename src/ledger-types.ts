@@ -9,4 +9,4 @@ export type ForecastItem={id:string,name:string,direction:"income"|"expense",amo
 export type ForecastSettings={reserve:number};
 export type PlanPayload={budgets:Budget[],goals:Goal[],balances?:BalanceSettings|null,cardStatement?:CardStatement|null,cardEmis?:CardEmi[],forecastItems?:ForecastItem[],forecastSettings?:ForecastSettings};
 export type Change={opId:string,method:"POST"|"PATCH",transaction:Tx}|{opId:string,method:"DELETE",id:string};
-export type Snapshot={owner:string,server:Tx[],queue:Change[],plan:PlanPayload,updatedAt:number};
+export type Snapshot={owner:string,username?:string,server:Tx[],queue:Change[],plan:PlanPayload,updatedAt:number};
