@@ -8,9 +8,9 @@ const key=randomBytes(24).toString("base64url");
 assert(priorHash&&priorSecret,"Production authentication configuration is missing");
 process.env.LEDGER_ACCESS_HASH=createHash("sha256").update(key).digest("hex");process.env.LEDGER_SESSION_SECRET=randomBytes(32).toString("hex");
 const [{default:session},{default:tx},{default:plan}]=await Promise.all([import("../api/session.js"),import("../api/transactions.js"),import("../api/plan.js")]);
-const c=await initialize();let cookie="",owner="";
+const c=await initialize();let cookie="",owner="",qaIp="192.0.2.1";
 async function request(handler,method,data,auth=true){
- const headers={"content-type":"application/json",host:"ledger-test.local",origin:"https://ledger-test.local"};
+ const headers={"content-type":"application/json",host:"ledger-test.local",origin:"https://ledger-test.local","x-vercel-forwarded-for":qaIp};
  if(auth&&cookie)headers.cookie=cookie;if(auth&&owner)headers["x-ledger-owner"]=owner;
  const result={status:0,data:null,headers:{}},res={setHeader(k,v){result.headers[k]=v},status(s){result.status=s;return this},json(v){result.data=v;return this}};
  await handler({method,headers,body:data},res);return result;
@@ -65,6 +65,58 @@ try{
  r=await request(tx,"GET");assert.equal(r.data.transactions.length,3);assert.equal(r.data.transactions.find(t=>t.id===purchase.id).balanceAccount,"card");assert.equal(r.data.transactions.find(t=>t.id===repayment.id).type,"transfer");assert.equal(r.data.transactions.find(t=>t.id===repayment.id).statementId,statementId);
  assert.equal((await request(tx,"POST",{...purchase,id:randomUUID(),statementId})).status,400);
  assert.equal((await request(tx,"POST",{...repayment,id:randomUUID(),balanceAccount:"card"})).status,400);
+ // V2 signup and isolation: original owner and two independent users.
+ const legacyCookie=cookie,legacyOwner=owner;
+ const signup=async(name,ip)=>{
+  qaIp=ip;cookie="";owner="";
+  const reg=await request(session,"POST",{action:"register",username:name,password},false);assert.equal(reg.status,200);
+  cookie=reg.headers["Set-Cookie"].split(";")[0];assert.ok(cookie.startsWith("ledger_session=v3."));
+  const first=await request(tx,"GET");assert.equal(first.status,200);assert.equal(first.data.transactions.length,0);owner=first.data.owner;
+  assert.equal(first.data.username,name);assert.notEqual(owner,legacyOwner);
+  const p=await request(plan,"GET");assert.equal(p.data.balances,null);assert.equal(p.data.cardStatement,null);assert.equal(p.data.cardEmis.length,0);assert.equal(p.data.goals.length,0);assert.equal(p.data.budgets.length,0);assert.equal(p.data.forecastItems.length,0);assert.equal(p.data.forecastSettings.reserve,0);
+  return {cookie,owner};
+ };
+ const a=await signup("qa-user-a","192.0.2.2");
+ assert.equal((await request(session,"POST",{action:"register",username:"QA-OWNER",password},false)).status,409);
+ assert.equal((await request(session,"POST",{action:"register",username:"QA-USER-A",password},false)).status,409);
+ // Cannot patch/delete V1 rows, including when deliberately using the same transaction ID.
+ assert.equal((await request(tx,"PATCH",{...item,amount:999})).status,404);
+ assert.equal((await request(tx,"DELETE",{id})).status,200);
+ assert.equal((await request(tx,"POST",{...item,amount:1234})).status,201);
+ assert.equal((await request(tx,"POST",{...item,amount:9999})).status,201);
+ assert.equal((await request(plan,"POST",{action:"balances",bankOpening:11111,cardLimit:22222,cardOpeningDebt:3333})).status,200);
+ assert.equal((await request(plan,"POST",{action:"budget",month:"2026-12",category:"All spending",amount:2222})).status,200);
+ assert.equal((await request(plan,"POST",{action:"goal",id:goalId,name:"A goal",target:5000,saved:0,deadline:""})).status,200);
+ assert.equal((await request(plan,"POST",statement)).status,200);
+ assert.equal((await request(plan,"POST",emi)).status,200);
+ assert.equal((await request(plan,"POST",forecastItem)).status,200);
+ assert.equal((await request(plan,"POST",{action:"forecastSettings",reserve:1111})).status,200);
+ r=await request(plan,"GET");assert.equal(r.data.cardEmis.length,1);assert.equal(r.data.forecastItems.length,1);assert.equal(r.data.goals[0].name,"A goal");assert.equal(r.data.forecastSettings.reserve,1111);
+ const b=await signup("qa-user-b","192.0.2.3");assert.notEqual(b.owner,a.owner);
+ // Forged owner headers fail for reads, writes and sign-out.
+ owner=a.owner;assert.equal((await request(tx,"GET")).status,409);assert.equal((await request(tx,"POST",item)).status,409);
+ assert.equal((await request(plan,"GET")).status,409);assert.equal((await request(plan,"POST",{action:"removeGoal",id:goalId})).status,409);
+ assert.equal((await request(session,"POST",{action:"logout"})).status,409);
+ owner=b.owner;assert.equal((await request(tx,"PATCH",{...item,amount:999})).status,404);
+ assert.equal((await request(tx,"POST",{...item,amount:5678})).status,201);
+ assert.equal((await request(plan,"POST",{action:"removeGoal",id:goalId})).status,200);
+ assert.equal((await request(plan,"POST",{action:"removeCardEmi",id:emiId})).status,200);
+ assert.equal((await request(plan,"POST",{action:"removeForecastItem",id:forecastId})).status,200);
+ assert.equal((await request(plan,"POST",{action:"removeBudget",month:"2026-12",category:"All spending"})).status,200);
+ r=await request(tx,"GET");assert.equal(r.data.transactions[0].amount,5678);
+ // Sign out B, sign back into A from a fresh session, and check all A data still intact.
+ assert.equal((await request(session,"POST",{action:"logout"})).status,200);
+ assert.equal((await request(tx,"GET")).status,401);
+ cookie="";owner="";qaIp="192.0.2.4";
+ const aLogin=await request(session,"POST",{action:"login",username:"QA-USER-A",password},false);assert.equal(aLogin.status,200);
+ cookie=aLogin.headers["Set-Cookie"].split(";")[0];r=await request(tx,"GET");assert.equal(r.data.owner,a.owner);assert.equal(r.data.transactions.length,1);assert.equal(r.data.transactions[0].amount,1234);owner=a.owner;
+ r=await request(plan,"GET");assert.equal(r.data.balances.bankOpening,11111);assert.equal(r.data.budgets[0].amount,2222);assert.equal(r.data.goals[0].name,"A goal");assert.equal(r.data.cardStatement.id,statementId);assert.equal(r.data.cardEmis.length,1);assert.equal(r.data.forecastItems.length,1);assert.equal(r.data.forecastSettings.reserve,1111);
+ // V1 sessions are unchanged; new v3 sessions are not present in legacy storage.
+ assert.equal(await c.sessions.countDocuments({_id:createHash("sha256").update(cookie.split("=")[1]).digest("hex")}),0);
+ cookie=legacyCookie;owner=legacyOwner;qaIp="192.0.2.1";
+ r=await request(tx,"GET");assert.equal(r.data.transactions.length,3);assert.equal(r.data.transactions.find(x=>x.id===id).amount,250);
+ r=await request(plan,"GET");assert.equal(r.data.balances.bankOpening,700000);assert.equal(r.data.budgets[0].amount,50000);assert.equal(r.data.goals[0].name,"Test goal");assert.equal(r.data.forecastSettings.reserve,25000);
+ console.log("Verified V1 preservation, two public registrations, private account-scoped transactions and all planning records, forged owner rejection, duplicate usernames and independent login/logout.");
  assert.equal((await request(tx,"DELETE",{id:purchase.id})).status,200);assert.equal((await request(tx,"DELETE",{id:repayment.id})).status,200);
  assert.equal((await request(tx,"DELETE",{id})).status,200);r=await request(tx,"GET");assert.equal(r.data.transactions.length,0);
  assert.equal((await request(plan,"POST",{action:"removeBudget",month:"2026-12",category:"All spending"})).status,200);
@@ -75,4 +127,4 @@ try{
  assert.equal((await request(session,"GET")).data.authenticated,false);
  assert.equal((await request(session,"POST",{action:"login",username,password},false)).status,200);
  console.log("Verified MongoDB persistence, transaction edits, retries, deletes, budgets, goals, one-time enrollment, salted password hash, rejection of old keys, login and session revocation, account opening balances, card purchases and idempotent repayments, card statements, EMI persistence, forecast settings and planned item create/edit/delete with isolated test collections.");
-}finally{for(const x of [c.tx,c.budgets,c.goals,c.metadata,c.accounts,c.sessions,c.attempts])await x.drop().catch(e=>{if(e.code!==26)throw e});await close();delete process.env.LEDGER_QA_PREFIX;process.env.LEDGER_ACCESS_HASH=priorHash;process.env.LEDGER_SESSION_SECRET=priorSecret}
+}finally{for(const x of [c.tx,c.budgets,c.goals,c.metadata,c.accounts,c.sessions,c.attempts,c.users,c.userSessions,c.userTx,c.userBudgets,c.userGoals,c.userMetadata])await x.drop().catch(e=>{if(e.code!==26)throw e});await close();delete process.env.LEDGER_QA_PREFIX;process.env.LEDGER_ACCESS_HASH=priorHash;process.env.LEDGER_SESSION_SECRET=priorSecret}
