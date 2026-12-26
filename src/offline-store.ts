@@ -17,8 +17,9 @@ function openDB():Promise<IDBDatabase>{
 }
 function request<T>(req:IDBRequest<T>):Promise<T>{return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
 function done(t:IDBTransaction):Promise<void>{return new Promise((resolve,reject)=>{t.oncomplete=()=>resolve();t.onabort=()=>reject(t.error||new Error("Could not save to device."));t.onerror=()=>reject(t.error||new Error("Could not save to device."))})}
-export function makeSnapshot(owner:string,rows:Tx[],prior?:Snapshot):Snapshot{
- return {owner,server:rows,queue:prior?.queue??[],plan:prior?.plan??emptyPlan,updatedAt:Date.now()};
+export function makeSnapshot(owner:string,rows:Tx[],prior?:Snapshot,username?:string):Snapshot{
+ const same=prior?.owner===owner?prior:undefined;
+ return {owner,username:username??same?.username,server:rows,queue:same?.queue??[],plan:same?.plan??emptyPlan,updatedAt:Date.now()};
 }
 export function appendChange(snapshot:Snapshot,change:Change):Snapshot{
  return {...snapshot,queue:[...snapshot.queue,change]};
@@ -42,9 +43,15 @@ export async function getActive():Promise<Snapshot|undefined>{
  const owner=await request(store.get(ACTIVE));if(typeof owner!=="string")return undefined;
  return getSnapshot(owner);
 }
-export async function deactivate():Promise<void>{
- const db=await openDB();const t=db.transaction(STORE,"readwrite"),fin=done(t);
- t.objectStore(STORE).delete(ACTIVE);await fin;
+export async function deactivate(owner?:string,purge=false):Promise<void>{
+ const db=await openDB();const t=db.transaction(STORE,"readwrite"),fin=done(t),store=t.objectStore(STORE);
+ const active=store.get(ACTIVE);
+ active.onsuccess=()=>{
+  const id=typeof active.result==="string"?active.result:undefined;
+  if(!owner||id===owner)store.delete(ACTIVE);
+  if(purge&&owner){const cached=store.get(owner);cached.onsuccess=()=>{if(!cached.result?.queue?.length)store.delete(owner)}}
+ };
+ await fin;
 }
 async function modify(owner:string,apply:(old:Snapshot|undefined)=>Snapshot,active=false):Promise<Snapshot>{
  const db=await openDB(),t=db.transaction(STORE,"readwrite"),fin=done(t);
@@ -57,7 +64,7 @@ async function modify(owner:string,apply:(old:Snapshot|undefined)=>Snapshot,acti
  if(!next)throw new Error("Could not save to device.");
  return next;
 }
-export const replaceServer=(owner:string,rows:Tx[])=>modify(owner,prior=>makeSnapshot(owner,rows,prior),true);
+export const replaceServer=(owner:string,rows:Tx[],username?:string)=>modify(owner,prior=>makeSnapshot(owner,rows,prior,username),true);
 export const enqueue=(owner:string,op:Change)=>modify(owner,old=>{if(!old)throw new Error("Connect once to prepare offline storage.");return appendChange(old,op)});
 export const ack=(owner:string,id:string,tx?:Tx)=>modify(owner,old=>{if(!old)throw new Error("Offline data missing.");return acknowledge(old,id,tx)});
 export const storePlan=(owner:string,plan:PlanPayload)=>modify(owner,old=>{if(!old)throw new Error("Offline data missing.");return {...old,plan}});
