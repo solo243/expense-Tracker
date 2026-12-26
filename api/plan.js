@@ -1,5 +1,5 @@
 import {z} from "zod";
-import {json,body,validMutation,hasAccess,ownerMatches} from "../server/auth.js";
+import {json,body,validMutation,authenticate,ownerMatches} from "../server/auth.js";
 import {plan,writePlan} from "../server/store.js";
 const cats=["All spending","Food & drinks","Groceries","Transport","Shopping","Bills & utilities","Health","Rent","Entertainment","Education","Travel","Family","Other expense"];
 const month=z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).refine(v=>v>="1900-01"&&v<="2100-12");
@@ -21,16 +21,17 @@ z.object({action:z.literal("goal"),id:z.string().uuid(),name:z.string().trim().m
 z.object({action:z.literal("removeGoal"),id:z.string().uuid()})]);
 export default async function handler(req,res){
  try{
- if(!await hasAccess(req))return json(res,401,{error:"Unlock Ledger to access your plan."});
- if(!ownerMatches(req))return json(res,409,{error:"This change belongs to another ledger."});
-  if(req.method==="GET"){return json(res,200,await plan())}
+ const account=await authenticate(req);
+ if(!account)return json(res,401,{error:"Unlock Ledger to access your plan."});
+ if(!ownerMatches(req,account.owner))return json(res,409,{error:"This change belongs to another ledger."});
+  if(req.method==="GET"){return json(res,200,await plan(account.owner))}
   if(req.method!=="POST")return json(res,405,{error:"Method not allowed"});
   if(!validMutation(req))return json(res,403,{error:"Invalid request"});
   const parsed=schema.safeParse(body(req));if(!parsed.success)return json(res,400,{error:"Check the amount, category, name and date."});
   const p=parsed.data;
   if(p.action==="cardStatement"&&(p.dueDate<p.statementDate||p.minimumDue>p.amount||p.paidBefore>p.amount))return json(res,400,{error:"Check statement dates and amounts."});
   if(p.action==="cardEmi"&&p.completed>p.total)return json(res,400,{error:"Completed installments cannot exceed total installments."});
-  await writePlan(p);
+  await writePlan(account.owner,p);
   return json(res,200,{ok:true});
  }catch(e){console.error("Ledger plan operation failed",e?.name);return json(res,503,{error:"Could not connect to your plan. Please try again."})}
 }
