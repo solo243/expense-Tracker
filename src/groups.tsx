@@ -1,14 +1,59 @@
 import React,{useState,useEffect,useRef} from "react";
 import {ArrowLeft,Users,Plus,RefreshCw,ChevronRight,Share2} from "lucide-react";
-import {equalShares,breakdown} from "./split";
+import {equalShares,breakdown,personalBalances,pairHistory} from "./split";
 const parse=(s:string)=>/^\d{1,9}(\.\d{1,2})?$/.test(s)?Math.round(Number(s)*100):0;
 const inviteKey=()=>location.hash.match(/^#trip=([\w-]{32})$/)?.[1]||"";
+function useGroupRefresh(enabled:boolean,refresh:()=>void){
+ const [pull,setPull]=useState(0);
+ const latest=useRef(refresh);
+ latest.current=refresh;
+ useEffect(()=>{
+  if(!enabled)return;
+  const shell=document.querySelector<HTMLElement>(".app-shell");
+  if(!shell)return;
+  let origin:Touch|null=null,distance=0;
+  function reset(){origin=null;distance=0;setPull(0)}
+  function begin(e:TouchEvent){
+   reset();
+   if(e.touches.length===1&&window.scrollY<=0&&!(e.target as Element).closest("input,select,textarea,.bottom-nav,.modal-backdrop"))
+    origin=e.touches[0];
+  }
+  function move(e:TouchEvent){
+   if(!origin)return;
+   if(e.touches.length!==1||window.scrollY>0)return reset();
+   const dy=e.touches[0].clientY-origin.clientY,dx=e.touches[0].clientX-origin.clientX;
+   if(dy<=0||Math.abs(dx)>dy)return reset();
+   if(e.cancelable)e.preventDefault();
+   distance=Math.min(120,dy);
+   setPull(distance);
+  }
+  function finish(){const ready=distance>=80;reset();if(ready)latest.current()}
+  document.documentElement.classList.add("group-pull");
+  shell.addEventListener("touchstart",begin,{passive:true});
+  shell.addEventListener("touchmove",move,{passive:false});
+  shell.addEventListener("touchend",finish);
+  shell.addEventListener("touchcancel",reset);
+  return ()=>{
+   document.documentElement.classList.remove("group-pull");
+   shell.removeEventListener("touchstart",begin);
+   shell.removeEventListener("touchmove",move);
+   shell.removeEventListener("touchend",finish);
+   shell.removeEventListener("touchcancel",reset);
+   reset();
+  };
+ },[enabled]);
+ return pull;
+}
 export default function Groups({me,today,display,back}){
  const [list,L]=useState<any[]>([]),[g,G]=useState<any>(null),[busy,B]=useState(false),[error,E]=useState(""),[mode,M]=useState(inviteKey()?"join":"list");
  const [title,T]=useState(""),[raw,R]=useState(""),[payer,P]=useState(me),[date,D]=useState(today),[people,S]=useState<string[]>([]),[custom,C]=useState(false),[values,V]=useState(Object.create(null)),[pay,Y]=useState<any>(null),[code,K]=useState(inviteKey),[link,H]=useState(""),[note,N]=useState("");
  const lock=useRef(false),createId=useRef(crypto.randomUUID());
  const money=display,label=(n:string)=>n===me?"You":n;
  const report=g?breakdown(g):null,mine=report?.stats.find(s=>s.name===me);
+ const [tab,setTab]=useState("Balances");
+ const balances=report?personalBalances(report.debts,me):null;
+ const refreshable=["list","detail"].includes(mode);
+ const pull=useGroupRefresh(refreshable&&!busy,()=>load(undefined,g?.id));
  const amount=parse(raw),shares=custom?people.map(name=>({name,amount:parse(values[name]||"")})):equalShares(amount,people);
  const left=amount-shares.reduce((a,b)=>a+b.amount,0);
  async function load(data?:any,id?:string){
@@ -20,6 +65,7 @@ export default function Groups({me,today,display,back}){
    if(!r.ok){if(r.status===409&&g){const fresh=await fetch("/api/groups?id="+g.id,{cache:"no-store",headers:{"X-Ledger-User":me}});if(fresh.ok)G(await fresh.json())}throw Error(result.error)}
    if(Array.isArray(result)){L(result);G(null);M("list");H("")}
    else{
+    if(result.id!==g?.id||data?.action==="expense"||data?.action==="settle")setTab("Balances");
     G(result);M("detail");
     if(data?.action==="join"){history.replaceState(null,"",location.pathname);K("")}
     if(data?.action==="create")createId.current=crypto.randomUUID();
@@ -39,35 +85,69 @@ export default function Groups({me,today,display,back}){
  const field=<label className="field-label">Amount (₹)<input inputMode="decimal" placeholder="0.00" required value={raw} onChange={e=>R(e.target.value)}/></label>;
  const when=<label className="field-label">Date<input required type="date" value={date} max={today} onChange={e=>D(e.target.value)}/></label>;
  return <div className="trips">
- <div className="page-heading"><button className="icon-button" aria-label="Back" disabled={busy} onClick={goBack}><ArrowLeft size={20}/></button><h1>{{list:"Group split",create:"New group",join:"Join group",detail:g?.title,expense:"Add expense",settle:"Settle up"}[mode]}</h1>{["list","detail"].includes(mode)&&<button className="icon-button" disabled={busy} aria-label="Refresh groups" onClick={()=>load(undefined,g?.id)}><RefreshCw size={18}/></button>}</div>
- {busy&&<p role="status">Updating…</p>}{error&&<p className="form-error" role="alert">{error}</p>}
+ {pull>0&&<div className="pull-hint" role="status" style={{height:pull*.55}}>{pull>=80?"Release to refresh":"Pull to refresh"}</div>}
+ <div className="page-heading"><button className="icon-button" aria-label="Back" disabled={busy} onClick={goBack}><ArrowLeft size={20}/></button><h1>{{list:"Group split",create:"New group",join:"Join group",detail:g?.title,expense:"Add expense",settle:"Settle up"}[mode]}</h1>{refreshable&&<button className="icon-button" disabled={busy} aria-label="Refresh groups" onClick={()=>load(undefined,g?.id)}><RefreshCw className={busy?"split-spin":""} size={18}/></button>}</div>
+ {busy&&<div className="pull-hint" role="status">Updating…</div>}{error&&<p className="form-error" role="alert">{error}</p>}
  {mode==="list"&&<><div className="quick-actions"><button className="primary-button" disabled={busy} onClick={()=>{T("");open("create")}}><Plus size={18}/> New group</button><button className="secondary-button" disabled={busy} onClick={()=>open("join")}>Join group</button></div>
  {list.map(i=><button key={i.id} className="trip-link" disabled={busy} onClick={()=>load(undefined,i.id)}><Users size={20}/><span><strong>{i.title}</strong><small>{i.count} members</small></span><ChevronRight size={16}/></button>)}
  {!list.length&&!busy&&<p>Start a trip and invite friends, or join with an invitation link.</p>}<p>Shared entries stay separate from personal balances. Groups require an internet connection.</p></>}
  {mode==="create"&&<form onSubmit={e=>{e.preventDefault();void load({action:"create",title,id:createId.current})}}><label className="field-label">Group name<input required maxLength={60} placeholder="Goa trip" value={title} onChange={e=>T(e.target.value)}/></label><p>Invite friends after creating your group. Members see each other’s usernames and the full group history.</p><button className="primary-button" disabled={!title.trim()||busy}>Create group</button></form>}
  {mode==="join"&&<form onSubmit={e=>{e.preventDefault();void load({action:"join",token:code.trim().split("#trip=").pop()})}}><label className="field-label">Invitation link or code<input autoCapitalize="none" autoCorrect="off" required value={code} onChange={e=>K(e.target.value)}/></label><p>Joining shares your username ({me}) and group entries with the members. Only use invitations from people you trust.</p><button className="primary-button" disabled={busy||!code.trim()}>Join group</button></form>}
  {mode==="detail"&&g&&<>
- <section className="trip-hero"><small>Group expenses</small><strong>{money(report.total)}</strong><div className="trip-stats">{[["You paid",mine.paid],["Your share",mine.share],["Your net",mine.net]].map(([k,v])=><span key={k}><small>{k}</small>{money(v)}</span>)}</div></section>
- <button className="primary-button" disabled={busy||g.members.length<2} onClick={()=>start()}><Plus size={18}/> Add shared expense</button>
- {g.members.length<2&&<p>Invite a friend, then refresh once they join.</p>}
- {g.members[0]===me&&<details open={g.members.length===1||!!link}><summary>Invite friends</summary><p>Anyone with the link can join for 7 days and see the group history. Creating a new link disables the previous one.</p>
+ {g.members.length>1&&<>
+ <section className="my-split" aria-label="Your balances">
+ {balances.receive||balances.pay?<>
+ <div><span>You're owed</span><strong className={balances.receive?"green":""}>{money(balances.receive)}</strong></div>
+ <div><span>You owe</span><strong className={balances.pay?"red":""}>{money(balances.pay)}</strong></div>
+ </>:<div><strong>{g.entries.length?"You’re all settled":"No expenses yet"}</strong><span>{g.entries.length?"You have no payments due or pending.":"Add the first bill to split it with friends."}</span></div>}
+ </section>
+ <button className="primary-button" disabled={busy} onClick={()=>start()}><Plus size={18}/>Add expense</button>
+ <div className="split-tabs">{["Balances","Activity","Members"].map(name=><button key={name} aria-pressed={tab===name} onClick={()=>setTab(name)}>{name}</button>)}</div>
+ {tab==="Balances"&&<>
+ {[balances.incoming,balances.outgoing].map((rows,i)=>rows.length>0&&<section key={i}>
+ <h2>{i?"People you owe":"Who owes you"}</h2>
+ {rows.map(d=>{
+  const friend=i?d.to:d.from;
+  return <div className="friend-row" key={friend}>
+  <details className="friend-info">
+   <summary><span className="friend-avatar">{friend.slice(0,1).toUpperCase()}</span>
+   <span>{friend}<strong className={i?"red":"green"}>{money(d.amount)}</strong></span><ChevronRight size={16}/></summary>
+   <small>How this adds up</small>
+   {pairHistory(g.entries,me,friend).map(({entry:e,delta})=><div className="trip-row" key={e.id}>
+    <span>{e.to?"Repayment":e.title}<small>{e.date} · {e.to?(e.payer===me?"You paid "+friend:friend+" paid you"):e.payer===me?friend+"’s share":"Your share"}</small></span>
+    <span>{(i?-delta:delta)>0?"+":"−"}{money(Math.abs(delta))}</span></div>)}
+   <div className="trip-row"><span>{i?"You owe "+friend:friend+" owes you"}</span>{money(d.amount)}</div>
+  </details>
+  <button className="mini-button" aria-label={"Settle up with "+friend} disabled={busy} onClick={()=>start(d)}>Settle up</button>
+  </div>
+ })}
+ </section>)}
+ {Boolean(balances.receive||balances.pay)&&<small className="split-tip">Tap a name to see the breakdown.</small>}
+ <div className="trip-row">Group spending<span>{money(report.total)}</span></div>
+ <div className="trip-row">Your share<span>{money(mine.share)}</span></div>
+ </>}
+ </>}
+ {(tab==="Members"||g.members.length===1)&&<>
+ {g.members.length===1&&<p>Invite a friend to start splitting. Pull down to refresh after they join.</p>}
+  {g.members[0]===me&&<details open={g.members.length===1||!!link}><summary>Invite friends</summary><p>Anyone with the link can join for 7 days and see the group history. Creating a new link disables the previous one.</p>
  {link&&<><button className="secondary-button" onClick={share}><Share2 size={17}/> Share invite</button><label className="field-label">Copy link<input readOnly value={link} onFocus={e=>e.target.select()}/></label>{note&&<p>{note}</p>}</>}
  <button disabled={busy} className="text-button" onClick={()=>write("invite")}>{g.inviteActive?"Replace invite link":"Create invite link"}</button>{g.inviteActive&&<button className="text-button" disabled={busy} onClick={()=>write("close")}>Disable link</button>}</details>}
- <h2>Who owes whom</h2>
- {report.debts.length===0&&<p>All settled</p>}
- {[...report.debts].sort((a,b)=>Number([b.from,b.to].includes(me))-Number([a.from,a.to].includes(me))).map(d=><div className="trip-row" key={d.from+":"+d.to}><span>{label(d.from)} {d.from===me?"owe":"owes"} {d.to===me?"you":d.to}<strong className={d.to===me?"green":d.from===me?"red":""}>{money(d.amount)}</strong></span>{[d.from,d.to].includes(me)&&<button className="mini-button" disabled={busy} onClick={()=>start(d)}>Settle up</button>}</div>)}
  <h2>Members · {g.members.length}</h2>
- {report.stats.map(s=><div className="trip-row" key={s.name}><span>{label(s.name)}<small>Paid {money(s.paid)} · Share {money(s.share)}</small></span><span>{s.net>0?"+":""}{money(s.net)}</span></div>)}
- <h2>History</h2>
- {!g.entries.length&&<p>No shared expenses yet.</p>}
- {[...g.entries].reverse().map(e=><details key={e.id}><summary>{e.to?"Repayment":e.title} · {money(e.amount)}<small>{e.date} · {label(e.payer)} paid {e.to?label(e.to):""}</small></summary>{e.shares?.map(s=><div className="trip-row" key={s.name}>{label(s.name)}<span>{money(s.amount)}</span></div>)}<p>Added by {label(e.author)}</p>{e.author===me&&<button className="text-button red" disabled={busy} onClick={()=>{if(confirm("Remove this entry for everyone and recalculate balances?"))void write("delete",{id:e.id})}}>Remove entry</button>}</details>)}
+ {report.stats.map(s=><div className="trip-row" key={s.name}><span>{label(s.name)}<small>Paid {money(s.paid)} · Share {money(s.share)}</small></span></div>)}
+ {report.debts.some(d=>d.from!==me&&d.to!==me)&&<details><summary>Between other members</summary>
+ {report.debts.filter(d=>d.from!==me&&d.to!==me).map(d=><div key={d.from+":"+d.to} className="trip-row"><span>{d.from} owes {d.to}</span>{money(d.amount)}</div>)}</details>}
  </>}
- {mode==="expense"&&<form onSubmit={e=>{e.preventDefault();void write("expense",{title,id:crypto.randomUUID(),payer,amount,date,shares})}}>
+ {tab==="Activity"&&<>
+  {!g.entries.length&&<p>No shared expenses yet.</p>}
+ {[...g.entries].reverse().map(e=><details key={e.id}><summary>{e.to?"Repayment":e.title} · {money(e.amount)}<small>{e.date} · {label(e.payer)} paid {e.to?(e.to===me?"you":e.to):""}</small></summary>{e.shares?.map(s=><div className="trip-row" key={s.name}>{label(s.name)}<span>{money(s.amount)}</span></div>)}<p>Added by {e.author===me?"you":e.author}</p>{e.author===me&&<button className="text-button red" disabled={busy} onClick={()=>{if(confirm("Remove this entry for everyone and recalculate balances?"))void write("delete",{id:e.id})}}>Remove entry</button>}</details>)}
+ </>}
+ </>}
+  {mode==="expense"&&<form onSubmit={e=>{e.preventDefault();void write("expense",{title,id:crypto.randomUUID(),payer,amount,date,shares})}}>
  <label className="field-label">Expense name<input required maxLength={80} value={title} onChange={e=>T(e.target.value)} placeholder="Dinner, taxi, hotel…"/></label>{field}
  <label className="field-label">Paid by<select value={payer} onChange={e=>P(e.target.value)}>{g.members.map(n=><option key={n} value={n}>{label(n)}</option>)}</select></label>{when}
  <h2>Split between</h2><div className="type-selector">{["Equally","Exact amounts"].map((s,i)=><button key={s} type="button" className={custom===!!i?"picked":""} onClick={()=>C(!!i)}>{s}</button>)}</div>
  {g.members.map(n=><div className="trip-row" key={n}><label><input type="checkbox" checked={people.includes(n)} onChange={e=>S(e.target.checked?[...people,n]:people.filter(a=>a!==n))}/>{label(n)}</label>{people.includes(n)&&(custom?<input className="trip-value" aria-label={n+" share in rupees"} inputMode="decimal" placeholder="₹0" value={Object.hasOwn(values,n)?values[n]:""} onChange={e=>V({...values,[n]:e.target.value})}/>:money(shares.find(s=>s.name===n)?.amount||0))}</div>)}
  {custom&&<p>{left<0?"Over by ":"Left to split "}{money(Math.abs(left))}</p>}<button className="primary-button" disabled={busy||!people.length||!amount||!!left||!title.trim()||custom&&people.some(n=>!parse(Object.hasOwn(values,n)?values[n]:""))}>Save shared expense</button></form>}
- {mode==="settle"&&<form onSubmit={e=>{e.preventDefault();void write("settle",{id:crypto.randomUUID(),payer:pay.from,to:pay.to,date,amount})}}><p>{label(pay.from)} → {label(pay.to)} · {money(pay.amount)} outstanding</p>{field}{when}<p>Record only money already paid. Ledger does not send money.</p><button className="primary-button" disabled={busy||!amount||amount>pay.amount}>Record repayment</button></form>}
+ {mode==="settle"&&<form onSubmit={e=>{e.preventDefault();void write("settle",{id:crypto.randomUUID(),payer:pay.from,to:pay.to,date,amount})}}><p>{pay.from===me?"You owe "+pay.to:pay.from+" owes you"} <strong>{money(pay.amount)}</strong></p>{field}{when}<p>{pay.from===me?"Enter what you already paid "+pay.to:"Enter what you received from "+pay.from}. Ledger does not send money.</p><p role="status">{amount>pay.amount?"Amount exceeds the balance":amount===pay.amount?"This clears the balance.":"Remaining after payment · "+money(pay.amount-amount)}</p><button className="primary-button" disabled={busy||!amount||amount>pay.amount}>{pay.from===me?"Record payment":"Record money received"}</button></form>}
  </div>
 }
