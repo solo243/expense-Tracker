@@ -196,3 +196,16 @@ dialog.profile-sheet::backdrop{background:#000a}
  .day-grid button:active,.primary-button:active,.secondary-button:active,.add-nav:active>span{transform:scale(.97)}
 }
 @media(prefers-reduced-motion:reduce){.app-shell *,.app-shell *::before,.app-shell *::after{animation:none!important;transition:none!important}}
+
+.loans .loan summary,.loan-actions{display:flex;align-items:center;gap:10px;list-style:none}
+.loan summary::-webkit-details-marker{display:none}
+.loan summary>span{flex:1;min-width:0;font-size:16px}
+.loan summary>strong{text-align:right;max-width:46%;font-size:18px;font-variant-numeric:tabular-nums}
+.loan summary svg{color:var(--muted)}
+.loan[open] summary svg{transform:rotate(90deg)}
+.loan[open] summary{border-bottom:1px solid var(--line);padding-bottom:10px}
+.loan-actions{justify-content:space-between;margin-top:8px}
+.loan-actions button{font-size:14px;color:var(--accent);min-height:44px;padding-inline:4px}
+.loans p,.loans .field-label{overflow-wrap:anywhere;min-width:0}
+.loans input[type=date]{appearance:none}
+.loans .page-heading h1{font-size:21px;line-height:1.2}
