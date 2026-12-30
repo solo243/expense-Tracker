@@ -6,7 +6,14 @@ export function validShares(amount,shares,members){
  return shares.length>0&&new Set(shares.map(s=>s.name)).size===shares.length&&shares.every(s=>members.includes(s.name)&&Number.isSafeInteger(s.amount)&&s.amount>=0)&&shares.reduce((n,s)=>n+s.amount,0)===amount;
 }
 export function breakdown(group){
- const stats=group.members.map(name=>({name,paid:0,share:0,net:0}));
+ // Past participants remain in the calculations, never in the access list.
+ const names=new Set(group.members);
+ for(const e of group.entries){
+  names.add(e.payer);
+  if(e.to)names.add(e.to);
+  else for(const share of e.shares)names.add(share.name);
+ }
+ const stats=[...names].map(name=>({name,paid:0,share:0,net:0}));
  const find=name=>stats.find(s=>s.name===name);
  const pairs=new Map();
  function owe(from,to,amount){
