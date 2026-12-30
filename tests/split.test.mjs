@@ -31,3 +31,14 @@ test("a zero net still shows separate friends to pay and collect from",()=>{
  }
  assert.deepEqual(pairHistory(entries,"a","b").map(x=>x.delta),[-70,100]);
 });
+test("departed payers and participants keep their settled history without regaining membership",()=>{
+ const group={members:["b"],entries:[
+  {payer:"a",amount:500,shares:[{name:"b",amount:300},{name:"c",amount:200}]},
+  {payer:"b",to:"a",amount:300},{payer:"c",to:"a",amount:200}
+ ]};
+ const report=breakdown(group);
+ assert.equal(report.total,500);
+ assert.deepEqual(report.debts,[]);
+ assert.equal(report.stats.find(s=>s.name==="b").share,300);
+ assert.deepEqual(group.members,["b"]);
+});
