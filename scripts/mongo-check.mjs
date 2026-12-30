@@ -10,12 +10,13 @@ process.env.LEDGER_ACCESS_HASH=createHash("sha256").update(key).digest("hex");pr
 const [{default:session},{default:tx},{default:plan}]=await Promise.all([import("../api/session.js"),import("../api/transactions.js"),import("../api/plan.js")]);
 import sharp from "sharp";
 const {default:profileApi}=await import("../api/profile.js");
+const {default:loans}=await import("../api/loans.js");
 const {default:groups}=await import("../api/groups.js");
 let groupUser="";
 const c=await initialize();let cookie="",owner="",qaIp="192.0.2.1";
 async function request(handler,method,data,auth=true){
  const headers={"content-type":"application/json",host:"ledger-test.local",origin:"https://ledger-test.local","x-vercel-forwarded-for":qaIp};
- if(handler===groups||handler===profileApi)headers["x-ledger-user"]=groupUser; if(auth&&cookie)headers.cookie=cookie;if(auth&&owner)headers["x-ledger-owner"]=owner;
+ if(handler===loans||handler===groups||handler===profileApi)headers["x-ledger-user"]=groupUser; if(auth&&cookie)headers.cookie=cookie;if(auth&&owner)headers["x-ledger-owner"]=owner;
  const result={status:0,data:null,headers:{}},res={setHeader(k,v){result.headers[k]=v},status(s){result.status=s;return this},json(v){result.data=v;return this}};
  await handler({method,headers,body:data,query:method==="GET"?data:undefined},res);return result;
 }
@@ -109,10 +110,37 @@ try{
  const avatar=await saveProfile("Solo QA",sample);
  assert.equal(avatar.status,200);
  assert.ok(avatar.data.photo.startsWith("data:image/jpeg;base64,/9j/"));
+ const loanId=randomUUID(),loanPost=data=>request(loans,"POST",data);
+ const loan={id:loanId,rev:0,action:"save",kind:"lent",name:"QA friend",method:"Cash",date:"2026-12-10",due:"2026-12-20",amount:50000,note:"Private"};
+ const beforeLoans=(await request(tx,"GET")).data;
+ const planBefore=(await request(plan,"GET")).data;
+ assert.equal((await request(loans,"GET",null,false)).status,401);
+ assert.equal((await loanPost(loan)).status,201);
+ assert.equal((await loanPost(loan)).status,409);
+ const partial={action:"pay",id:loanId,rev:1,date:"2026-12-11",amount:10000,method:"UPI"};
+ assert.equal((await loanPost(partial)).data.payments.length,1);
+ assert.equal((await loanPost(partial)).status,409);
+ assert.equal((await loanPost({...partial,rev:2,amount:40001})).status,400);
+ assert.equal((await loanPost({...partial,rev:2,amount:40000})).data.payments.length,2);
+ assert.equal((await loanPost({action:"undo",id:loanId,rev:3})).data.payments.length,1);
+ assert.equal((await loanPost({...loan,rev:4,name:"Updated"})).data.name,"Updated");
+ assert.deepEqual((await request(tx,"GET")).data,beforeLoans);
+ assert.deepEqual((await request(plan,"GET")).data,planBefore);
+ const cashTx={...item,id:randomUUID(),type:"expense",category:"Pocket spending",account:"Cash",balanceAccount:"none"};
+ assert.equal((await request(tx,"POST",{...cashTx,account:"UPI"})).status,400);
+ assert.equal((await request(tx,"POST",cashTx)).status,201);
+ assert.equal((await request(tx,"DELETE",{id:cashTx.id})).status,200);
  const b=await signup("qa-user-b","192.0.2.3");assert.notEqual(b.owner,a.owner);
  assert.equal((await deleteProfile()).status,409);
  groupUser="qa-user-b";
  assert.deepEqual((await request(profileApi,"GET")).data,{name:"",photo:""});
+ assert.deepEqual((await request(loans,"GET")).data,[]);
+ assert.equal((await loanPost({action:"delete",id:loanId,rev:5})).status,409);
+ cookie=a.cookie;groupUser="qa-user-a";
+ assert.equal((await request(loans,"GET")).data[0].name,"Updated");
+ assert.equal((await loanPost({action:"delete",id:loanId,rev:5})).status,200);
+ cookie=b.cookie;groupUser="qa-user-b";
+ console.log("Verified private lending, repayment, undo, account isolation, unchanged transactions and plans, and cash categories.");
  const group=randomUUID(),trip=data=>request(groups,"POST",data),readTrip=()=>request(groups,"GET",{id:group});
  groupUser="qa-user-b";
  assert.equal((await trip({action:"create",id:group,title:"Trip QA"})).status,200);
@@ -216,4 +244,4 @@ try{
  assert.equal((await request(session,"GET")).data.authenticated,false);
  assert.equal((await request(session,"POST",{action:"login",username,password},false)).status,200);
  console.log("Verified MongoDB persistence, transaction edits, retries, deletes, budgets, goals, one-time enrollment, salted password hash, rejection of old keys, login and session revocation, account opening balances, card purchases and idempotent repayments, card statements, EMI persistence, forecast settings and planned item create/edit/delete with isolated test collections.");
-}finally{for(const x of [c.groups,c.tx,c.budgets,c.goals,c.metadata,c.accounts,c.sessions,c.attempts,c.users,c.userSessions,c.userTx,c.userBudgets,c.userGoals,c.userMetadata])await x.drop().catch(e=>{if(e.code!==26)throw e});await close();delete process.env.LEDGER_QA_PREFIX;process.env.LEDGER_ACCESS_HASH=priorHash;process.env.LEDGER_SESSION_SECRET=priorSecret}
+}finally{for(const x of [c.loans,c.groups,c.tx,c.budgets,c.goals,c.metadata,c.accounts,c.sessions,c.attempts,c.users,c.userSessions,c.userTx,c.userBudgets,c.userGoals,c.userMetadata])await x.drop().catch(e=>{if(e.code!==26)throw e});await close();delete process.env.LEDGER_QA_PREFIX;process.env.LEDGER_ACCESS_HASH=priorHash;process.env.LEDGER_SESSION_SECRET=priorSecret}
