@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from "react";
-import {Camera,ChevronRight,X} from "lucide-react";
+import {Camera,X} from "lucide-react";
 
 type Profile={name:string,photo:string};
 export function Avatar({name,photo,size=36}:{name:string,photo?:string,size?:number}){
@@ -58,9 +58,8 @@ export default function WalletProfile({username,notify}:{username:string,notify:
   finally{setBusy(false)}
  }
  return <>
- <button className="wallet-profile" onClick={open} aria-label="Edit your wallet profile">
-  <Avatar name={saved?.name||username} photo={saved?.photo} size={42}/>
-  <span><strong>{saved?.name||username}</strong><small>{saved?.name||saved?.photo?"View profile":"Set up profile"}</small></span><ChevronRight size={17}/>
+ <button type="button" className="wallet-profile" onClick={open} aria-label={`Edit profile for ${saved?.name||username}`} aria-haspopup="dialog" title="Edit profile">
+  <Avatar name={saved?.name||username} photo={saved?.photo} size={34}/>
  </button>
  <dialog ref={dialog} className="sheet profile-sheet" aria-labelledby="profile-title" onCancel={e=>{if(busy)e.preventDefault()}}>
   <div className="sheet-header"><h2 id="profile-title">{deleting?"Delete profile?":"Your profile"}</h2>
