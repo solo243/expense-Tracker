@@ -137,3 +137,62 @@ dialog.profile-sheet::backdrop{background:#000a}
 .trips .profile-person small{overflow-wrap:anywhere}
 .trips summary .portrait{margin-right:8px}
 .trips .friend-info summary .portrait{margin-right:0}
+
+/* Monthly report */
+.report{display:grid;gap:14px;font-variant-numeric:tabular-nums}
+.report-calendar,.report-tools{min-width:0;background:var(--card);border:1px solid var(--line);border-radius:19px;padding:16px}
+.report-summary{position:relative}
+.report-summary>div:first-child{min-height:96px;padding-right:83px;display:grid;align-content:center;gap:5px}
+.report-summary>div>span,.day-description span{font-size:14px;color:var(--sub)}
+.report-summary>div>strong{font-size:clamp(24px,7.6vw,34px);font-weight:600;letter-spacing:-.045em;line-height:1.18;overflow-wrap:anywhere}
+.report small,.report-tools p,.score-help p{font-size:12px;color:var(--muted);line-height:1.5;display:block}
+.report summary{list-style:none;cursor:pointer}
+.report summary::-webkit-details-marker{display:none}
+.report summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.score summary{position:absolute;right:0;top:0;display:grid;place-items:center;color:var(--accent)}
+.score summary>*:not(span){grid-area:1/1}
+.score summary b{font-size:22px;font-weight:600;letter-spacing:-.04em}
+.score summary span{display:flex;align-items:center;font-size:12px;gap:3px}
+.score circle{fill:none;stroke:var(--line);stroke-width:6}
+.score circle+circle{stroke:var(--accent);transform:rotate(-90deg);transform-origin:center}
+.score-help{margin:14px 0 6px;border-block:1px solid var(--line);padding:14px 0;display:grid;gap:5px;font-size:14px}
+.score-help p,.report-tools p{font-size:13px;color:var(--sub)}
+.day-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:14px 0}
+.day-grid span{text-align:center;color:var(--muted);font-size:11px;padding-bottom:3px}
+.day-grid button{min-height:34px;aspect-ratio:1.08;width:100%;padding:0;border-radius:9px;background:var(--raised);background:color-mix(in srgb,var(--red) var(--heat),var(--raised));font-size:13px;font-weight:550}
+.day-grid button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
+.day-grid button:disabled{opacity:.38;background:transparent}
+.day-description{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-size:14px;margin:9px 0}
+.day-description strong{font-size:17px;overflow-wrap:anywhere;text-align:right}
+.report-tools{padding:0 16px}
+.report-tools details+details{border-top:1px solid var(--line)}
+.report-tools summary,.report-tools button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:70px;padding:12px 0;font-size:15px}
+.report-tools summary>span,.report-tools button>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.report-tools summary>svg:first-child{color:var(--accent)}
+.report-tools summary>svg:last-child,.report-tools button svg{color:var(--muted)}
+.report-tools details[open] summary>svg:last-child,.score[open] summary span svg{transform:rotate(180deg)}
+.report-tools details[open]{padding-bottom:15px}
+.report-tools button{border-top:1px solid var(--line);font-size:14px;min-height:58px}
+.report-tools b{max-width:45%;overflow-wrap:anywhere;font-weight:550}
+.report-tools small{margin-top:3px}
+.report-tools p{margin-top:6px}
+@media(max-width:365px){.report-calendar,.report-tools{padding-inline:12px}.day-grid{gap:4px}.day-grid button{min-height:32px}}
+.balance-card,.account-card,.insight-main,.report-calendar{font-variant-numeric:tabular-nums}
+.balance-card{border-color:color-mix(in srgb,var(--accent) 21%,var(--line))}
+.app-shell .transaction-list .transaction{padding-block:14px}
+.app-shell .bottom-nav .nav-active::after{width:22px;height:3px;border-radius:4px}
+@media(prefers-reduced-motion:no-preference){
+ @keyframes ledger-enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+ @keyframes ledger-rise{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+ @keyframes ledger-ring{from{stroke-dasharray:0 100}}
+ @keyframes ledger-sheet{from{opacity:.2;transform:translateY(22px)}to{opacity:1;transform:translateY(0)}}
+ .balance-number,.page-heading,.report-calendar,.report-tools,.score-help,.toast>svg,.bottom-nav .nav-active svg{animation:ledger-enter .22s ease-out}
+ .report-tools{animation-delay:45ms;animation-fill-mode:backwards}
+ .score circle+circle{animation:ledger-ring .65s ease-out}
+ .daily-bars button>span.has-value{transform-origin:bottom;animation:ledger-rise .32s ease-out backwards}
+ .sheet,.profile-sheet[open]{animation:ledger-sheet .24s cubic-bezier(.2,.7,.2,1)}
+ .meter>span,.card-util-track>span{transition:width .32s ease-out}
+ .day-grid button,.primary-button,.secondary-button,.add-nav>span{transition:transform .14s ease-out,opacity .14s}
+ .day-grid button:active,.primary-button:active,.secondary-button:active,.add-nav:active>span{transform:scale(.97)}
+}
+@media(prefers-reduced-motion:reduce){.app-shell *,.app-shell *::before,.app-shell *::after{animation:none!important;transition:none!important}}
