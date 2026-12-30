@@ -23,3 +23,14 @@ test("appearance persists locally, updates meta color and restores original OLED
   values.set(THEME_KEY,"invalid");assert.equal(readTheme(),"oled");
  }finally{delete globalThis.localStorage;delete globalThis.document}
 });
+import {readFileSync} from "node:fs";
+test("income stays green and expenses red across all themes and OLED fallback",()=>{
+ const css=readFileSync(new URL("../src/globals.css",import.meta.url),"utf8");
+ for(const t of themes){
+  for(const [color,key,channel] of [[t.income,"--green",1],[t.expense,"--red",0]]){
+   const rgb=color.slice(1).match(/../g).map(c=>parseInt(c,16));
+   assert.ok(rgb.every((v,i)=>i===channel||v+30<=rgb[channel]),t.name+" "+key);
+   if(t.id==="oled")assert.ok(css.includes(key+":"+color));
+  }
+ }
+});
