@@ -8,12 +8,14 @@ const key=randomBytes(24).toString("base64url");
 assert(priorHash&&priorSecret,"Production authentication configuration is missing");
 process.env.LEDGER_ACCESS_HASH=createHash("sha256").update(key).digest("hex");process.env.LEDGER_SESSION_SECRET=randomBytes(32).toString("hex");
 const [{default:session},{default:tx},{default:plan}]=await Promise.all([import("../api/session.js"),import("../api/transactions.js"),import("../api/plan.js")]);
+import sharp from "sharp";
+const {default:profileApi}=await import("../api/profile.js");
 const {default:groups}=await import("../api/groups.js");
 let groupUser="";
 const c=await initialize();let cookie="",owner="",qaIp="192.0.2.1";
 async function request(handler,method,data,auth=true){
  const headers={"content-type":"application/json",host:"ledger-test.local",origin:"https://ledger-test.local","x-vercel-forwarded-for":qaIp};
- if(handler===groups)headers["x-ledger-user"]=groupUser; if(auth&&cookie)headers.cookie=cookie;if(auth&&owner)headers["x-ledger-owner"]=owner;
+ if(handler===groups||handler===profileApi)headers["x-ledger-user"]=groupUser; if(auth&&cookie)headers.cookie=cookie;if(auth&&owner)headers["x-ledger-owner"]=owner;
  const result={status:0,data:null,headers:{}},res={setHeader(k,v){result.headers[k]=v},status(s){result.status=s;return this},json(v){result.data=v;return this}};
  await handler({method,headers,body:data,query:method==="GET"?data:undefined},res);return result;
 }
@@ -68,6 +70,12 @@ try{
  assert.equal((await request(tx,"POST",{...purchase,id:randomUUID(),statementId})).status,400);
  assert.equal((await request(tx,"POST",{...repayment,id:randomUUID(),balanceAccount:"card"})).status,400);
  // V2 signup and isolation: original owner and two independent users.
+ groupUser=username;
+ const saveProfile=(name,photo="")=>request(profileApi,"POST",{action:"save",name,photo});
+ const deleteProfile=()=>request(profileApi,"POST",{action:"delete",confirm:"DELETE"});
+ assert.equal((await saveProfile("Original")).status,200);
+ assert.equal((await request(profileApi,"GET")).data.name,"Original");
+ assert.equal((await deleteProfile()).status,200);
  const legacyCookie=cookie,legacyOwner=owner;
  const signup=async(name,ip)=>{
   qaIp=ip;cookie="";owner="";
@@ -94,7 +102,17 @@ try{
  assert.equal((await request(plan,"POST",forecastItem)).status,200);
  assert.equal((await request(plan,"POST",{action:"forecastSettings",reserve:1111})).status,200);
  r=await request(plan,"GET");assert.equal(r.data.cardEmis.length,1);assert.equal(r.data.forecastItems.length,1);assert.equal(r.data.goals[0].name,"A goal");assert.equal(r.data.forecastSettings.reserve,1111);
+ groupUser="qa-user-a";
+ assert.equal((await request(profileApi,"GET",null,false)).status,401);
+ assert.equal((await saveProfile("Invalid","data:image/jpeg;base64,/9j/AAAA")).status,400);
+ const sample="data:image/jpeg;base64,"+(await sharp({create:{width:200,height:200,channels:3,background:"#335577"}}).jpeg().toBuffer()).toString("base64");
+ const avatar=await saveProfile("Solo QA",sample);
+ assert.equal(avatar.status,200);
+ assert.ok(avatar.data.photo.startsWith("data:image/jpeg;base64,/9j/"));
  const b=await signup("qa-user-b","192.0.2.3");assert.notEqual(b.owner,a.owner);
+ assert.equal((await deleteProfile()).status,409);
+ groupUser="qa-user-b";
+ assert.deepEqual((await request(profileApi,"GET")).data,{name:"",photo:""});
  const group=randomUUID(),trip=data=>request(groups,"POST",data),readTrip=()=>request(groups,"GET",{id:group});
  groupUser="qa-user-b";
  assert.equal((await trip({action:"create",id:group,title:"Trip QA"})).status,200);
@@ -109,6 +127,16 @@ try{
  cookie=b.cookie;groupUser="qa-user-b";
  assert.equal((await readTrip()).data.entries.length,1);
  assert.equal((await trip({action:"delete",group,rev:3,id:bill.id})).status,403);
+ const visible=(await readTrip()).data.profiles;
+ assert.deepEqual(visible,{"qa-user-a":avatar.data});
+ cookie=a.cookie;groupUser="qa-user-a";
+ assert.equal((await saveProfile("Updated")).data.photo,"");
+ assert.equal((await deleteProfile()).status,200);
+ cookie=b.cookie;groupUser="qa-user-b";
+ const cleared=(await readTrip()).data;
+ assert.deepEqual(cleared.profiles,{});
+ assert.equal(cleared.entries[0].payer,"qa-user-a");
+ console.log("Verified profile isolation, photos, group visibility, deletion and unchanged entries.");
  const settle={action:"settle",group,rev:3,id:randomUUID(),date:bill.date,payer:groupUser,to:"qa-user-a",amount:7500};
  assert.equal((await trip({...settle,amount:7501})).status,400);
  assert.equal((await trip(settle)).status,200);
