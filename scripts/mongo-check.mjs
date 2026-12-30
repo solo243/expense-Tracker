@@ -8,12 +8,14 @@ const key=randomBytes(24).toString("base64url");
 assert(priorHash&&priorSecret,"Production authentication configuration is missing");
 process.env.LEDGER_ACCESS_HASH=createHash("sha256").update(key).digest("hex");process.env.LEDGER_SESSION_SECRET=randomBytes(32).toString("hex");
 const [{default:session},{default:tx},{default:plan}]=await Promise.all([import("../api/session.js"),import("../api/transactions.js"),import("../api/plan.js")]);
+const {default:groups}=await import("../api/groups.js");
+let groupUser="";
 const c=await initialize();let cookie="",owner="",qaIp="192.0.2.1";
 async function request(handler,method,data,auth=true){
  const headers={"content-type":"application/json",host:"ledger-test.local",origin:"https://ledger-test.local","x-vercel-forwarded-for":qaIp};
- if(auth&&cookie)headers.cookie=cookie;if(auth&&owner)headers["x-ledger-owner"]=owner;
+ if(handler===groups)headers["x-ledger-user"]=groupUser; if(auth&&cookie)headers.cookie=cookie;if(auth&&owner)headers["x-ledger-owner"]=owner;
  const result={status:0,data:null,headers:{}},res={setHeader(k,v){result.headers[k]=v},status(s){result.status=s;return this},json(v){result.data=v;return this}};
- await handler({method,headers,body:data},res);return result;
+ await handler({method,headers,body:data,query:method==="GET"?data:undefined},res);return result;
 }
 try{
  assert.equal((await request(tx,"GET",null,false)).status,401);
@@ -93,6 +95,31 @@ try{
  assert.equal((await request(plan,"POST",{action:"forecastSettings",reserve:1111})).status,200);
  r=await request(plan,"GET");assert.equal(r.data.cardEmis.length,1);assert.equal(r.data.forecastItems.length,1);assert.equal(r.data.goals[0].name,"A goal");assert.equal(r.data.forecastSettings.reserve,1111);
  const b=await signup("qa-user-b","192.0.2.3");assert.notEqual(b.owner,a.owner);
+ const group=randomUUID(),trip=data=>request(groups,"POST",data),readTrip=()=>request(groups,"GET",{id:group});
+ groupUser="qa-user-b";
+ assert.equal((await trip({action:"create",id:group,title:"Trip QA"})).status,200);
+ const invite=await trip({action:"invite",group,rev:0});assert.equal(invite.status,200);
+ cookie=a.cookie;groupUser="qa-user-a";
+ assert.equal((await readTrip()).status,404);
+ assert.equal((await trip({action:"join",token:invite.data.token})).status,200);
+ const bill={action:"expense",group,rev:2,id:randomUUID(),title:"Hotel",amount:10000,date:"2026-12-30",payer:groupUser,shares:[{name:"qa-user-b",amount:7500},{name:groupUser,amount:2500}]};
+ assert.equal((await trip({...bill,amount:9999})).status,400);
+ assert.equal((await trip(bill)).status,200);
+ assert.equal((await trip(bill)).status,409);
+ cookie=b.cookie;groupUser="qa-user-b";
+ assert.equal((await readTrip()).data.entries.length,1);
+ assert.equal((await trip({action:"delete",group,rev:3,id:bill.id})).status,403);
+ const settle={action:"settle",group,rev:3,id:randomUUID(),date:bill.date,payer:groupUser,to:"qa-user-a",amount:7500};
+ assert.equal((await trip({...settle,amount:7501})).status,400);
+ assert.equal((await trip(settle)).status,200);
+ assert.equal((await trip({action:"close",group,rev:4})).status,200);
+ cookie=legacyCookie;groupUser=username;
+ assert.equal((await readTrip()).status,404);
+ assert.equal((await trip({action:"join",token:invite.data.token})).status,404);
+ cookie=a.cookie;groupUser="qa-user-a";
+ assert.equal((await trip({action:"delete",group,rev:5,id:bill.id})).status,200);
+ cookie=b.cookie;groupUser="qa-user-b";
+ console.log("Trip groups verified: member access, invite revocation, shared expenses, split validation, repayments, conflicts and author-only deletion.");
  // Forged owner headers fail for reads, writes and sign-out.
  owner=a.owner;assert.equal((await request(tx,"GET")).status,409);assert.equal((await request(tx,"POST",item)).status,409);
  assert.equal((await request(plan,"GET")).status,409);assert.equal((await request(plan,"POST",{action:"removeGoal",id:goalId})).status,409);
@@ -127,4 +154,4 @@ try{
  assert.equal((await request(session,"GET")).data.authenticated,false);
  assert.equal((await request(session,"POST",{action:"login",username,password},false)).status,200);
  console.log("Verified MongoDB persistence, transaction edits, retries, deletes, budgets, goals, one-time enrollment, salted password hash, rejection of old keys, login and session revocation, account opening balances, card purchases and idempotent repayments, card statements, EMI persistence, forecast settings and planned item create/edit/delete with isolated test collections.");
-}finally{for(const x of [c.tx,c.budgets,c.goals,c.metadata,c.accounts,c.sessions,c.attempts,c.users,c.userSessions,c.userTx,c.userBudgets,c.userGoals,c.userMetadata])await x.drop().catch(e=>{if(e.code!==26)throw e});await close();delete process.env.LEDGER_QA_PREFIX;process.env.LEDGER_ACCESS_HASH=priorHash;process.env.LEDGER_SESSION_SECRET=priorSecret}
+}finally{for(const x of [c.groups,c.tx,c.budgets,c.goals,c.metadata,c.accounts,c.sessions,c.attempts,c.users,c.userSessions,c.userTx,c.userBudgets,c.userGoals,c.userMetadata])await x.drop().catch(e=>{if(e.code!==26)throw e});await close();delete process.env.LEDGER_QA_PREFIX;process.env.LEDGER_ACCESS_HASH=priorHash;process.env.LEDGER_SESSION_SECRET=priorSecret}
