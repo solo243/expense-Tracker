@@ -21,9 +21,16 @@ const schema=z.discriminatedUnion("action",[
  z.object({action:z.literal("settle"),...entry,to:name}),
  z.object({action:z.literal("delete"),...common,id:uuid})
 ]);
-function view(g,me){
+async function view(g,me){
  const {_id,title,members,entries,rev,expires}=g;
- return {archived:!!g.archived,id:_id,title,members,entries,rev,inviteActive:me===members[0]&&expires>Date.now()};
+ const {accounts,users}=await collections();
+ const projection={_id:0,username:1,profile:1};
+ const [legacy,others]=await Promise.all([
+  accounts.findOne({_id:"owner",username:{$in:members}},{projection}),
+  users.find({_id:{$in:members},profile:{$exists:true}},{projection}).toArray()
+ ]);
+ const profiles=Object.fromEntries([...others,legacy].filter(a=>a?.profile).map(a=>[a.username,{name:a.profile.name,photo:a.profile.photo}]));
+ return {profiles,archived:!!g.archived,id:_id,title,members,entries,rev,inviteActive:me===members[0]&&expires>Date.now()};
 }
 export default async function handler(req,res){
  const send=(code,data)=>json(res,code,data),bad=error=>send(400,{error}),missing=()=>send(404,{error:"Group or invitation unavailable."}),stale=()=>send(409,{error:"The group changed. Review the updated details and try again."});
@@ -37,7 +44,7 @@ export default async function handler(req,res){
    return send(200,list.map(g=>({id:g._id,archived:!!g.archived,title:g.title,count:g.members.length})));
   }
   if(req.method==="GET"){
-   if(req.query?.id){if(!uuid.safeParse(req.query.id).success)return missing();const g=await groups.findOne({_id:req.query.id,members:me});return g?send(200,view(g,me)):missing()}
+   if(req.query?.id){if(!uuid.safeParse(req.query.id).success)return missing();const g=await groups.findOne({_id:req.query.id,members:me});return g?send(200,await view(g,me)):missing()}
    return await listGroups();
   }
   if(req.method!=="POST"||!validMutation(req))return send(403,{error:"Invalid request."});
@@ -45,12 +52,12 @@ export default async function handler(req,res){
   const p=parsed.data,now=Date.now();
   if(p.action==="create"){
    const g={_id:p.id,title:p.title,members:[me],entries:[],rev:0,updated:now};
-   await groups.insertOne(g);return send(200,view(g,me));
+   await groups.insertOne(g);return send(200,await view(g,me));
   }
   if(p.action==="join"){
    const filter={archived:{$ne:true},invite:hash(p.token),expires:{$gt:now}};
    const g=await groups.findOneAndUpdate({...filter,members:{$ne:me},"members.49":{$exists:false}},{$push:{members:me},$inc:{rev:1},$set:{updated:now}},{returnDocument:"after",includeResultMetadata:false})||await groups.findOne({...filter,members:me});
-   return g?send(200,view(g,me)):missing();
+   return g?send(200,await view(g,me)):missing();
   }
   const filter={_id:p.group,members:me};
   const g=await groups.findOne(filter);if(!g)return missing();
@@ -101,6 +108,6 @@ export default async function handler(req,res){
   }
   const saved=await groups.findOneAndUpdate({...filter,rev:p.rev},update,{returnDocument:"after",includeResultMetadata:false});
   if(saved&&p.action==="leave")return await listGroups();
-  return saved?send(200,{...view(saved,me),token}):stale();
+  return saved?send(200,{...await view(saved,me),token}):stale();
  }catch(e){if(e?.code===11000)return stale();return send(503,{error:"Could not reach the group. Refresh before retrying."})}
 }
