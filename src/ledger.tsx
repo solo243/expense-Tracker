@@ -9,6 +9,7 @@ import {useLedger} from "./use-ledger";
 import CardManager from "./card-manager";
 import Appearance from "./appearance";
 import {applyTheme,readTheme,type ThemeId} from "./themes";
+import WalletProfile from "./profile";
 import Groups from "./groups";
 import {Palette,Users} from "lucide-react";
 import ForecastManager from "./forecast-manager";
@@ -197,6 +198,7 @@ export default function Ledger(){
  {!unauth&&error&&<div className="status-box error-box" role="alert"><CircleAlert size={28}/><strong>Couldn't load your ledger</strong><p>{error}</p><button className="secondary-button" onClick={refresh}><RefreshCw size={16}/> Try again</button></div>}
  {!unauth&&!error&&loading&&<div className="loading-state" role="status"><div className="loading-ring"/><p>Loading your ledger…</p></div>}
  {ready&&<>{tab==="home"&&<>
+  {username&&<WalletProfile key={username} username={username} notify={announce}/>}
   <div className="page-heading"><h1>Overview</h1>{monthPicker}</div>
   <section className="balance-card" aria-label={tracked?"Tracked bank and card balances":"Recorded balance"}>
    <div className="balance-label"><span>{tracked?"Net after card debt":"Recorded balance"}</span><span className="balance-mark"><i/><i/><i/></span></div>
