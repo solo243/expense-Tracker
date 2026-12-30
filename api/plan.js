@@ -1,7 +1,8 @@
 import {z} from "zod";
 import {json,body,validMutation,authenticate,ownerMatches} from "../server/auth.js";
 import {plan,writePlan} from "../server/store.js";
-const cats=["All spending","Food & drinks","Groceries","Transport","Shopping","Bills & utilities","Health","Rent","Entertainment","Education","Travel","Family","Other expense"];
+import {categories} from "../src/categories.js";
+const cats=["All spending",...categories.expense];
 const month=z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).refine(v=>v>="1900-01"&&v<="2100-12");
 const cash=z.number().int().min(1).max(99999999999);
 const date=z.string().refine(d=>{if(!d)return true;if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d<"1900-01-01"||d>"2100-12-31")return false;const n=new Date(d+"T00:00:00Z");return Number.isFinite(n.getTime())&&n.toISOString().slice(0,10)===d});
