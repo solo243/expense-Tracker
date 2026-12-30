@@ -29,3 +29,23 @@ export function breakdown(group){
  }
  return {total,stats,debts};
 }
+
+// Keep both directions visible even when the user's net is zero.
+export function personalBalances(debts,me){
+ const incoming=debts.filter(d=>d.to===me).sort((a,b)=>b.amount-a.amount);
+ const outgoing=debts.filter(d=>d.from===me).sort((a,b)=>b.amount-a.amount);
+ const sum=rows=>rows.reduce((n,d)=>n+d.amount,0);
+ return {incoming,outgoing,receive:sum(incoming),pay:sum(outgoing)};
+}
+
+export function pairHistory(entries,me,friend){
+ const rows=[];
+ for(const e of entries){
+  if(e.payer!==me&&e.payer!==friend)continue;
+  const other=e.payer===me?friend:me;
+  if(e.to&&e.to!==other)continue;
+  const amount=e.to?e.amount:e.shares.find(s=>s.name===other)?.amount;
+  if(amount)rows.push({entry:e,delta:e.payer===me?amount:-amount});
+ }
+ return rows.reverse();
+}
