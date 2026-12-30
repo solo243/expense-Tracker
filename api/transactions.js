@@ -1,9 +1,9 @@
 import {z} from "zod";
 import {json,body,validMutation,authenticate,ownerMatches} from "../server/auth.js";
 import {transactions,mutateTransaction} from "../server/store.js";
-const cats={transfer:["Credit card repayment"],income:["Salary","Business","Freelance","Investment","Gift","Refund","Other income"],expense:["Food & drinks","Groceries","Transport","Shopping","Bills & utilities","Health","Rent","Entertainment","Education","Travel","Family","Other expense"]};
+import {categories as cats,cashOnly} from "../src/categories.js";
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d=>{const n=new Date(d+"T00:00:00Z");return Number.isFinite(n.getTime())&&n.toISOString().slice(0,10)===d&&d>="1900-01-01"&&d<="2100-12-31"});
-const schema=z.object({id:z.string().uuid(),type:z.enum(["income","expense","transfer"]),amount:z.number().int().min(1).max(99999999999),category:z.string().max(40),title:z.string().trim().min(1).max(80),account:z.enum(["UPI","Cash","Bank","Card","Other"]),statementId:z.string().uuid().nullable().optional(),balanceAccount:z.enum(["bank","card","none","untracked"]).default("untracked"),date,note:z.string().trim().max(400).default("")}).refine(t=>(!t.statementId||t.type==="transfer")&&cats[t.type].includes(t.category)&&(t.type!=="transfer"||(t.balanceAccount==="bank"&&t.account==="Bank"))&&(t.balanceAccount!=="bank"||["UPI","Bank"].includes(t.account))&&(t.balanceAccount!=="card"||t.account==="Card"));
+const schema=z.object({id:z.string().uuid(),type:z.enum(["income","expense","transfer"]),amount:z.number().int().min(1).max(99999999999),category:z.string().max(40),title:z.string().trim().min(1).max(80),account:z.enum(["UPI","Cash","Bank","Card","Other"]),statementId:z.string().uuid().nullable().optional(),balanceAccount:z.enum(["bank","card","none","untracked"]).default("untracked"),date,note:z.string().trim().max(400).default("")}).refine(t=>(!t.statementId||t.type==="transfer")&&cats[t.type].includes(t.category)&&(!cashOnly.includes(t.category)||t.account==="Cash")&&(t.type!=="transfer"||(t.balanceAccount==="bank"&&t.account==="Bank"))&&(t.balanceAccount!=="bank"||["UPI","Bank"].includes(t.account))&&(t.balanceAccount!=="card"||t.account==="Card"));
 export default async function handler(req,res){
  try{
  const account=await authenticate(req);
