@@ -1,9 +1,6 @@
 // Shortcut URLs use a fragment so prefilled values are not sent to the web server.
-export const categories = {
- transfer:["Credit card repayment"],
- income:["Salary","Business","Freelance","Investment","Gift","Refund","Other income"],
- expense:["Food & drinks","Groceries","Transport","Shopping","Bills & utilities","Health","Rent","Entertainment","Education","Travel","Family","Other expense"]
-};
+import {categories,cashOnly} from "./categories.js";
+export {categories};
 export const paymentMethods=["UPI","Cash","Bank","Card","Other"];
 export type QuickEntry={type:"expense"|"income",amount?:string,title?:string,category?:string,account?:string,note?:string};
 export function parseQuickEntry(search:string,hash:string):QuickEntry|null{
@@ -21,6 +18,7 @@ export function parseQuickEntry(search:string,hash:string):QuickEntry|null{
  if(note)result.note=note;
  if(categories[kind].includes(category))result.category=category;
  if(paymentMethods.includes(account))result.account=account;
+ if(cashOnly.includes(result.category??""))result.account="Cash";
  return result;
 }
 export const quickURL=(origin:string,type:"expense"|"income")=>origin+"/#quick="+type;
